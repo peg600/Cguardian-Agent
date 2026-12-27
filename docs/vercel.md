@@ -66,6 +66,10 @@ pnpm demo:setup
 
 ## 5. 费用控制
 
+Vercel 运行日志中的 `planner.context` 与可选的 Langfuse 同名记录展示每次构造规划上下文时的历史、记忆与合计 token 估算，以及保留、丢弃、截短和压缩情况。指标只含计数与标记，不记录原文、偏好值或对象标识。无需规划的查询不会产生此记录。同一个上下文可在规划重试时复用。
+
+`pnpm demo:usage` 同时统计版本 2 快照中的偏好、目录引用及压缩覆盖情况，快照包括未调用模型的请求。模型输入的 P50 和 P95 使用已结算的调用记录，包含问题、指令及输出结构等开销。
+
 执行 `pnpm demo:usage` 可按用途、模型和操作查看请求数、输入输出 token、推理 token、估算费用、待结算预留及平均时延。账本保存在 `guardian_demo.inference_usage`，不保存提问、提示词或模型回答。当前按 [OpenAI 标准短上下文单价](https://developers.openai.com/api/docs/pricing) 估算，区分缓存读取、写入和非缓存输入。推理 token 已含在输出中。价格变更时需更新 [计费表](../apps/api/src/cloud/budget.ts)。
 
 同一数据库累计上限为 25 美元，`DEMO_BUDGET_USD` 可调低。本机开发与建库使用 development（5 美元），`pnpm demo:eval` 使用 eval（5 美元），Vercel 使用 demo（15 美元）。三个分项独立，不按日清零。换库、复制分支或从其他程序调用同一密钥时，账本不会跨库汇总。

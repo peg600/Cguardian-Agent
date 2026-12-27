@@ -5,7 +5,7 @@ type Schedule = SessionList & { schedule: NonNullable<SessionList['schedule']> }
 
 // The same session can be returned by a broad search and a more specific recommendation.
 // Keep its time and venue together, and never treat a title as an identifier.
-function projectSchedule(lists: Schedule[]) {
+export function projectSchedule(lists: Schedule[]) {
   const entries = new Map<
     string,
     { session: SessionRef; text: string; startsAt: string; recommended: boolean }
@@ -16,6 +16,8 @@ function projectSchedule(lists: Schedule[]) {
   for (const { sessions, schedule, mode } of lists) {
     const recommend = mode === 'recommend';
     const topic = schedule.topic ?? '';
+    if (schedule.preferenceFilter)
+      notes.add(`已按${schedule.preferenceFilter}筛选，具体年代和估价请以拍品图录为准。`);
     if (!sessions.length) {
       if (recommend) notes.add(`目前没有可推荐的${topic}专场。`);
       else if (schedule.remaining) notes.add(`目前没有正在进行或即将开始的${topic}专场。`);
@@ -52,7 +54,7 @@ export function formatSchedules(lists: Schedule[]) {
   return projectSchedule(lists).answer;
 }
 
-function asSchedule(result: AgentAnswer): Schedule | undefined {
+export function asSchedule(result: AgentAnswer): Schedule | undefined {
   const data = 'data' in result && result.data;
   if (data && data.kind === 'session_list' && data.schedule)
     return { ...data, schedule: data.schedule };

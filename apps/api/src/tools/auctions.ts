@@ -8,6 +8,7 @@ import type { AuctionRepository } from '../repositories/auction-repository.js';
 import type { AgentTask } from '../agent/planner.js';
 import { bounded } from '../agent/errors.js';
 import { recordOperation } from '../adapters/tracing.js';
+import { asksForPreferredSessions } from '../agent/preferences.js';
 import { formatSchedules } from '../agent/answer-composer.js';
 import type { AgentAnswer } from '../agent/ports.js';
 import { domainAnswerSchema, sessionListSchema, sessionOutcome } from '../agent/protocol.js';
@@ -114,6 +115,16 @@ export async function answerAuctions(
       eventId && first ? auctionTitle({ title: first.eventTitle, isDemo: first.isDemo }) : null,
     topic: args.subject ?? (args.category && auctionCategoryLabels[args.category]) ?? null,
     remaining: activeOnly,
+    ...(recommend &&
+      (args.city || args.category || args.subject) &&
+      asksForPreferredSessions(task.question) && {
+        preferenceFilter: [
+          args.city,
+          args.subject ?? (args.category && auctionCategoryLabels[args.category]),
+        ]
+          .filter(Boolean)
+          .join('、'),
+      }),
     rows: data.map((s) => ({
       startsAt: s.startsAt,
       text: [

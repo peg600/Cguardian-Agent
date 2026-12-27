@@ -124,10 +124,10 @@ function fixture() {
         values[2] === mixedMessage.runId
       )
         rows = [{ id: mixedMessage.id, sequence: 3, question: mixedMessage.question }];
-    } else if (sql.startsWith('SELECT role, COALESCE') && values[0] === id && values[1] === 3) {
+    } else if (sql.startsWith('WITH recent AS') && values[0] === id && values[1] === 3) {
       rows = [
-        { role: 'assistant', content: '目录：/sessions/demo-first\n目录：/sessions/demo-second' },
         { role: 'user', content: '我的电话是' + wideNumber },
+        { role: 'assistant', content: '目录：/sessions/demo-first\n目录：/sessions/demo-second' },
       ];
     } else if (sql.startsWith('INSERT INTO app.workflow_runs') && mixedMessage) {
       if (failFollowUp) throw new Error('simulated follow-up insertion failure');
@@ -479,10 +479,15 @@ describe('mixed chat form-to-question handoff', () => {
     expect(followUp).toBeGreaterThan(pause);
     expect(calls.at(-1)?.[0]).toBe('COMMIT');
     expect(calls[followUp]?.[0]).toContain('ON CONFLICT (user_message_id) DO NOTHING');
-    expect(JSON.parse(String(calls[followUp]?.[1]?.[4]))).toEqual([
-      { role: 'user', content: '我的电话是[联系方式]' },
-      { role: 'assistant', content: '目录：/sessions/demo-first\n目录：/sessions/demo-second' },
-    ]);
+    expect(JSON.parse(String(calls[followUp]?.[1]?.[4]))).toEqual({
+      version: 2,
+      memory: { preferences: {} },
+      compactedLists: 0,
+      history: [
+        { role: 'user', content: '我的电话是[联系方式]' },
+        { role: 'assistant', content: '目录：/sessions/demo-first\n目录：/sessions/demo-second' },
+      ],
+    });
     expect(f.followUps).toEqual([
       {
         id: expect.any(String),

@@ -441,7 +441,14 @@ export async function executeAgentGraph(
     })
     .addNode('finish', (state) => {
       checkAbort(signal);
-      return { final: composeAnswer(visibleResults(state)) };
+      const results = visibleResults(state);
+      if (options.onCatalogue) {
+        const catalogue = results.flatMap(({ question, ...answer }) =>
+          question && 'data' in answer && answer.data.kind !== 'policy' ? [answer] : [],
+        );
+        if (catalogue.length) options.onCatalogue(catalogue);
+      }
+      return { final: composeAnswer(results) };
     })
     .addEdge(START, 'plan')
     .addConditionalEdges('plan', route)

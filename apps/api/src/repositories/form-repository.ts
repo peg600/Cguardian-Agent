@@ -570,7 +570,13 @@ export function createFormRepository(pool = createLazyPool()): FormRepository {
           );
           const source = message.rows[0];
           if (source) {
-            const history = await readModelHistory(client, run.conversationId, source.sequence);
+            const history = await readModelHistory(
+              client,
+              run.conversationId,
+              source.sequence,
+              source.question,
+              now,
+            );
             await client.query(
               `INSERT INTO app.workflow_runs (id, conversation_id, user_message_id, input, execution_mode, history, created_at, updated_at, response_deadline_at)
                VALUES ($1, $2, $3, $4, 'read_only', $5::jsonb, $6, $6, $7)

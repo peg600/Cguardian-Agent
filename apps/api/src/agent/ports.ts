@@ -10,6 +10,7 @@ import type { Continuation } from './continuation.js';
 import type { DependencyRequest } from './synthesis.js';
 import type { FormTask } from './form-planner.js';
 import type { ExecutionContext } from '@auction/agent-runtime';
+import type { ConversationMemory } from './conversation-memory.js';
 import type { AgentAnswer } from './protocol.js';
 export type { AgentAnswer } from './protocol.js';
 export type RuntimeOptions = {
@@ -31,6 +32,8 @@ export class AgentExecutionError extends Error {
 }
 
 export type RunInput = {
+  memory?: ConversationMemory;
+  compactedLists?: number;
   runId: string;
   conversationId: string;
   input: string;
@@ -120,6 +123,7 @@ export interface AgentEngine {
       responseDeadlineAt?: number;
       runtime?: Pick<ExecutionContext, 'owner' | 'reserve'>;
       dispatchTasks?(tasks: FormTask[]): Promise<void>;
+      onCatalogue?(answers: AgentAnswer[]): void;
     },
   ): Promise<AgentAnswer | AgentWaiting>;
   executeTask?(

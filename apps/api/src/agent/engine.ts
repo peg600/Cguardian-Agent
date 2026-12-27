@@ -19,6 +19,8 @@ import {
 import { AgentError, bounded, checkAbort, integerSetting } from './errors.js';
 import { TaskPlanDispatched, type AgentAnswer, type AgentEngine } from './ports.js';
 import { meteredTool, supervisorModel } from './online-runtime.js';
+import { preferenceReply } from './preferences.js';
+import { redactContacts } from '../tools/contact-text.js';
 import { executeReadTask } from './read-task.js';
 import { executeAgentGraph } from './form-engine.js';
 import { ConversationError } from '../repositories/conversation-repository.js';
@@ -51,6 +53,10 @@ export function createCheckpointedEngine(deps: EngineDependencies): TaskEngine {
         recursionLimit: 40,
       };
       if (!input.resume && (!input.checkpointId || input.chatFollowUp)) {
+        if (input.memory) {
+          const answer = preferenceReply(input.memory.preferences, redactContacts(input.input));
+          if (answer && !(await deps.checkpointer.getTuple(config))) return { answer, sources: [] };
+        }
         const faq = deps.findReviewedFaq
           ? await meteredTool(options, 'reviewed_faq', signal, (s) =>
               deps.findReviewedFaq!(input.input, s),

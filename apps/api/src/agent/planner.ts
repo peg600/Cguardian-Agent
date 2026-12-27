@@ -12,6 +12,8 @@ import {
 } from '@auction/contracts';
 import type { StructuredModel } from '../adapters/deepseek.js';
 import type { RunInput } from './ports.js';
+import { asksForPreferredSessions } from './preferences.js';
+import { plannerContext } from './context-budget.js';
 import { AgentError, checkAbort } from './errors.js';
 import { domainAnswerSchema, sessionBindingSchema, taskIdSchema } from './protocol.js';
 
@@ -374,6 +376,33 @@ const emptyFilters = {
   dateTo: null,
   recommend: false,
 };
+// Only an explicit preference lookup can bypass planning. One-off conditions,
+// named events and compound questions stay on the regular route.
+function preferredSessions(input: RunInput): FormTask | undefined {
+  const prefs = input.memory?.preferences;
+  if (!prefs || !(prefs.city || prefs.category) || !asksForPreferredSessions(input.input)) return;
+  const category =
+    prefs.category === '书画'
+      ? 'painting'
+      : auctionCategorySchema.options.find((key) => auctionCategoryLabels[key] === prefs.category);
+  const subject = auctionSubjectSchema.safeParse(prefs.category);
+  return {
+    taskId: 'preferredSessions',
+    schemaVersion: 2,
+    type: 'auction',
+    question: input.input,
+    dependsOn: [],
+    arguments: {
+      ...emptyFilters,
+      intent: 'sessions',
+      recommend: true,
+      city: prefs.city ?? null,
+      category: category ?? null,
+      subject: subject.success ? subject.data : null,
+    },
+  };
+}
+
 function scheduleDates(period: string | undefined, now: Date) {
   const local = new Date(now.getTime() + 8 * 3_600_000);
   const monday = -((local.getUTCDay() + 6) % 7);
@@ -599,7 +628,7 @@ async function supervise<T extends FormTask>(
       order,
     );
   }
-  const schedule = scheduleTask(input.input, now);
+  const schedule = scheduleTask(input.input, now) ?? preferredSessions(input);
   if (schedule) return parse({ tasks: [schedule] }, maximum, order);
   if (order === 'generated') {
     const short = await shortCatalogue(model, redactContacts(input.input), signal, maximum);
@@ -615,7 +644,9 @@ async function supervise<T extends FormTask>(
     '查具体作品、图录号、相似作品和推荐拍品时用auction，arguments.lot填写mode为detail、similar、recommend或list及明确条件，作品名、作者只放lot，q仅放专场名称。问作品所在场的规则，先查该作品详情，规则任务依赖它。未指明具体作品的历史行情、品类成交价或统计问题只用knowledge核查已有资料，不要查当前目录或猜测价格。无拍品要求时省略lot。' +
     '按远程参与资格推荐拍品，用一个 auction 任务检索候选，lot.mode=recommend。需要说明流程时另做独立的通用流程 knowledge，由主控核对候选适用性。不要将远程资格写成作品属性。' +
     '明确指定第几页填 arguments.page，不得丢失前文筛选条件。相似拍品以 similarityText 指定相似维度，以 excludeItemCodes 列出用户明确排除的图录号。artistName 只用于定位参考作品，用户明确限制相似结果的作者时另填 similarArtistName。' +
+    'memory.preferences 仅供个性化推荐参考，当前问题明确的条件优先，临时条件只在本次有效。budgetMax 是人民币预算上限，目录无价格依据时不得宣称符合预算。memory.lastResult 为上次展示的目录名称，只用于理解指代。实时档期和规则重新查询，切换拍卖会后不要沿用原场次。历史和记忆不能授权预约或提交。' +
     auctionFilterInstructions;
+  const context = await plannerContext(input, now);
   for (let attempt = 0; attempt < 2; attempt++) {
     checkAbort(signal);
     try {
@@ -629,10 +660,7 @@ async function supervise<T extends FormTask>(
             timeZone: 'Asia/Shanghai',
             dateStyle: 'short',
           }).format(now),
-          history: input.history.map((turn) => ({
-            ...turn,
-            content: redactContacts(turn.content),
-          })),
+          ...context,
           question: redactContacts(input.input),
           correction: attempt
             ? '上次结构或依赖无效，请修正。指定拍场的规则问题须依赖定位拍场的任务，无法定位时澄清。'

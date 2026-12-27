@@ -32,6 +32,7 @@ const scheduleSchema = z.strictObject({
   eventTitle: z.string().nullable(),
   topic: z.string().nullable(),
   remaining: z.boolean(),
+  preferenceFilter: z.string().min(1).max(100).optional(),
   rows: z
     .array(z.strictObject({ startsAt: z.iso.datetime({ offset: true }), text: z.string().min(1) }))
     .max(5),

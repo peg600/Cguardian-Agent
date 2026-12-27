@@ -7,6 +7,7 @@ import {
   resumeFormSchema,
   type WorkflowRun,
 } from '@auction/contracts';
+import { historySnapshotSchema } from '../agent/conversation-memory.js';
 import { integerSetting } from '../agent/errors.js';
 import { responseDeadline, type WorkflowRepository } from '../agent/ports.js';
 import {
@@ -66,9 +67,6 @@ function run(row: RunRow): WorkflowRun {
     responseDeadlineAt: row.responseDeadlineAt?.toISOString() ?? row.responseDeadlineAt,
   });
 }
-const historySchema = z
-  .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) }))
-  .max(20);
 const timeoutCode = 'RUN_TIMEOUT';
 const timeoutMessage = '这次未能及时回答，请重试。';
 
@@ -702,12 +700,8 @@ export function createWorkflowRepository(pool = createLazyPool()): WorkflowRepos
             );
             continue;
           }
-          const history = historySchema.safeParse(row.history);
-          if (
-            !history.success ||
-            row.input.length > 4000 ||
-            history.data.reduce((length, turn) => length + turn.content.length, 0) > 20000
-          ) {
+          const history = historySnapshotSchema.safeParse(row.history);
+          if (!history.success || row.input.length > 4000) {
             await failed(
               client,
               row.id,
@@ -755,7 +749,7 @@ export function createWorkflowRepository(pool = createLazyPool()): WorkflowRepos
             runId: row.id,
             conversationId: row.conversationId,
             input: row.input,
-            history: history.data,
+            ...history.data,
             leaseToken: token,
             attempt: row.attempts + 1,
             graphVersion: 'agent-v2',

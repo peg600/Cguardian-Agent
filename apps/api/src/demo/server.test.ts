@@ -45,6 +45,25 @@ describe('local desk over HTTP and the checkpointed graph', () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
+  it('applies declared preferences after the history window rolls over and respects clearing', async () => {
+    const generate = vi.fn(async () => {
+      throw Error('No model needed for explicit preference queries');
+    });
+    const { ask } = setup({ generate });
+    const first = await ask('我只考虑北京的拍卖会，预算在十万元以内，主要喜欢书画。');
+    const id = first.sessionId;
+    expect(first.answer).toContain('100000 元');
+    for (let i = 0; i < 5; i++) await ask('最近有哪些拍卖会？', id);
+    const answer = (await ask('按我的偏好推荐专场', id)).answer;
+    expect(answer).toContain('按北京、中国书画筛选');
+    expect(answer).toContain('墨韵清赏');
+    expect(answer).not.toMatch(/玉色流光|符合预算/u);
+    expect((await ask('我说错了，改成上海', id)).answer).toContain('上海');
+    expect((await ask('我的偏好是什么？', id)).answer).not.toContain('北京');
+    expect((await ask('清空我的偏好', id)).answer).toContain('已清空');
+    expect((await ask('按我的偏好推荐专场', id)).answer).toContain('哪个城市');
+    expect(generate).not.toHaveBeenCalled();
+  });
   it('uses the scoped amount and never reuses it for another lot or an ambiguous request', async () => {
     const { ask } = setup();
     const result = await ask(ink);

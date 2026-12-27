@@ -437,8 +437,8 @@ describe('conversation message and run atomicity', () => {
   }
   it('atomically queues a new user message with bounded prior history', async () => {
     const { conversations, query } = driver((sql) =>
-      sql.includes("sequence < $2 AND role IN ('user', 'assistant')")
-        ? Array.from({ length: 20 }, () => ({ role: 'user', content: 'a'.repeat(4000) }))
+      sql.startsWith('WITH recent AS')
+        ? Array.from({ length: 8 }, () => ({ role: 'user', content: 'a'.repeat(4000) }))
         : response(sql),
     );
     const result = await conversations.send(
@@ -453,7 +453,9 @@ describe('conversation message and run atomicity', () => {
       sql.startsWith('INSERT INTO app.workflow_runs'),
     );
     expect(createRun?.[1]?.at(-1)).toBe('standard');
-    const history = JSON.parse(String(createRun![1]![4])) as { content: string }[];
+    const snapshot = JSON.parse(String(createRun![1]![4]));
+    expect(snapshot).toMatchObject({ version: 2, memory: { preferences: {} } });
+    const history = snapshot.history as { content: string }[];
     expect(history.reduce((sum, item) => sum + item.content.length, 0)).toBe(20000);
     expect(query.mock.calls.at(-1)?.[0]).toBe('COMMIT');
   });

@@ -114,6 +114,9 @@ importers:
       fastify:
         specifier: 5.12.8
         version: 5.12.8
+      js-tiktoken:
+        specifier: 1.0.21
+        version: 1.0.21
       openai:
         specifier: 7.71.0
         version: 7.71.0(zod@4.6.7)

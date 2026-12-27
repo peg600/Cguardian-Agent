@@ -7,6 +7,7 @@ import {
   synthesisReplySchema,
   type DependencyRequest,
 } from '../agent/synthesis.js';
+import { historySnapshotSchema } from '../agent/conversation-memory.js';
 import { composeAnswer } from '../agent/answer-composer.js';
 import { permitVersionedDispatch } from './workflow-handoff.js';
 import { currentEvidence, newChoices } from './query-choices.js';
@@ -49,7 +50,7 @@ type Run = {
   status: string;
   execution_mode: 'standard' | 'read_only';
   input: string;
-  history: ClaimedTask['history'];
+  history: unknown;
   response_deadline_at: Date | null;
   pending_resume: unknown;
   task_tool_calls: number;
@@ -673,7 +674,7 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
           executionMode: run.execution_mode,
           graphVersion: 'agent-v2',
           input: run.input,
-          history: run.history,
+          ...historySnapshotSchema.parse(run.history),
           leaseToken: token,
           attempt,
           checkpointId: task.checkpoint_id,

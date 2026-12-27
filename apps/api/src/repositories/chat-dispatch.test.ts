@@ -67,9 +67,8 @@ function fixture(version = 2, availableAuction = true) {
     } else if (sql.startsWith('SELECT a.id FROM app.auctions')) {
       rows = availableAuction ? [{ id: values[0] }] : [];
     } else if (
-      sql.includes('SELECT') &&
-      sql.includes('app.workflow_runs') &&
-      !sql.includes('status IN')
+      sql.startsWith('SELECT r.status, r.interrupt_id') &&
+      sql.includes('FROM app.workflow_runs r')
     ) {
       rows = [form];
     } else if (sql.startsWith('INSERT INTO app.messages') && sql.includes("'user'")) {

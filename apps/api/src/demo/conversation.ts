@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { MemorySaver } from '@langchain/langgraph';
 import { z } from 'zod';
 import { createCheckpointedEngine } from '../agent/engine.js';
-import type { RunInput } from '../agent/ports.js';
+import { compactCatalogue } from '../agent/catalogue-memory.js';
+import { recentTurns, type ConversationMemory } from '../agent/conversation-memory.js';
+import { updatePreferences } from '../agent/preferences.js';
+import type { AgentAnswer, RunInput } from '../agent/ports.js';
 import type { StructuredModel } from '../adapters/deepseek.js';
 import { createMemoryForms } from './memory.js';
 import { localCatalogue, localLots, localRetriever, sessionNames as names } from './catalogue.js';
@@ -62,6 +65,7 @@ export class Conversation {
   private scope = '';
   private lastList = '';
   private history: RunInput['history'] = [];
+  private memory: ConversationMemory = { preferences: {} };
   private receipt?: { version: number; answer: string };
   constructor(
     private readonly catalogue: ReturnType<typeof localCatalogue>,
@@ -163,7 +167,8 @@ export class Conversation {
         runId: randomUUID(),
         conversationId: this.id,
         input: text,
-        history: this.history.slice(-4),
+        history: this.history,
+        memory: { ...this.memory, preferences: updatePreferences(this.memory.preferences, text) },
         graphVersion: 'agent-v2',
         executionMode: this.pending ? 'read_only' : 'standard',
       };
@@ -223,7 +228,11 @@ export class Conversation {
       findReviewedFaq: localFaq,
       checkpointer: active.checkpointer,
     });
+    let catalogue: AgentAnswer[] = [];
     const result = await engine.execute(run, {
+      onCatalogue: (results) => {
+        catalogue = results;
+      },
       signal,
       forms: active.forms.runtime,
       emit: async (event) => {
@@ -265,11 +274,17 @@ export class Conversation {
       if (!steps.length) steps.push('知识问答');
       if (this.pending) steps.push('保留预约草稿');
       if (!answer) answer = '暂未找到可靠依据，请补充专场名称或拍品名称。';
+      const now = new Date();
+      const summary = catalogue.length
+        ? compactCatalogue(result.answer, catalogue, now, now)
+        : null;
+      this.memory = { ...run.memory! };
+      if (summary) this.memory.lastResult = summary.lastResult;
       this.history = [
         ...this.history,
         { role: 'user' as const, content: text },
-        { role: 'assistant' as const, content: answer.slice(0, 1000) },
-      ].slice(-4);
+        { role: 'assistant' as const, content: (summary?.content ?? answer).slice(0, 4000) },
+      ].slice(-2 * recentTurns);
     }
     return reply(answer, result.sources);
   }

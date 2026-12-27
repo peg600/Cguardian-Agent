@@ -7,6 +7,7 @@ import { createSearch } from './search.js';
 import { buildCloudApp } from './app.js';
 import { reserveInference, dollars } from './budget.js';
 import { sol } from './models.js';
+import { readModelHistory } from '../repositories/model-history.js';
 import { localModel } from '../demo/adapter.js';
 import { createConversationResponseSchema, sendMessageResponseSchema } from '@auction/contracts';
 
@@ -37,6 +38,11 @@ it.skipIf(!connectionString)(
       jobs.add(job);
     });
     const operations: string[] = [];
+    const plans: {
+      question: string;
+      history: unknown[];
+      memory?: { preferences?: unknown; lastResult?: unknown };
+    }[] = [];
     const sdk: typeof fetch = async (address, init) => {
       const request = JSON.parse(String(init?.body));
       if (String(address) === 'https://api.openai.com/v1/embeddings') {
@@ -51,6 +57,7 @@ it.skipIf(!connectionString)(
       const name = request.text.format.name;
       operations.push(name);
       const data = JSON.parse(request.input);
+      if (name === 'customer_plan_v2') plans.push(data);
       const output =
         name === 'knowledge_ranking'
           ? { ids: data.candidates.map((c: { id: string }) => c.id) }
@@ -230,6 +237,92 @@ it.skipIf(!connectionString)(
         expect(duplicate.json().runId).toBe(runId);
       }
       expect(operations).toEqual(expect.arrayContaining(['embedding', 'knowledge_ranking']));
+
+      // Check what reaches the planner after serialization.
+      const newChat = async () => {
+        const response = await post('/api/conversations', { clientConversationId: randomUUID() });
+        return (
+          '/api/conversations/' +
+          createConversationResponseSchema.parse(response.json()).data.id +
+          '/messages'
+        );
+      };
+      const send = async (path: string, content: string) => {
+        const response = await post(path, { clientMessageId: randomUUID(), content });
+        expect(response.statusCode, response.body).toBe(202);
+        const { runId } = sendMessageResponseSchema.parse(response.json());
+        await Promise.all(jobs);
+        const run = await app.inject({ url: '/api/runs/' + runId, headers });
+        expect(run.json().data.status, run.body).toBe('completed');
+      };
+      const plan = async (path: string, question = '有哪些书画专场？') => {
+        const start = plans.length;
+        await send(path, question);
+        expect(plans).toHaveLength(start + 1);
+        const request = plans[start]!;
+        expect(request.question).toBe(question);
+        return request;
+      };
+      const chat = await newChat();
+      const preferences = { city: '北京', category: '瓷器', period: '明清', budgetMax: 100000 };
+      const beforeMemory = operations.length;
+      await send(chat, '我只考虑北京的拍卖会，预算在十万元以内，主要喜欢明清瓷器。');
+      for (const question of [
+        '北京最近有哪些拍卖会？',
+        '上海的拍卖日程',
+        '有哪些正在进行的拍卖会？',
+        '有哪些即将开始的拍卖会？',
+        '最近有哪些拍卖会？',
+      ])
+        await send(chat, question);
+      expect(operations).toHaveLength(beforeMemory);
+      const temporary = await plan(chat, '这次只看上海，有哪些专场？');
+      expect(temporary.memory?.preferences).toEqual(preferences);
+      expect(temporary.memory?.lastResult).toMatchObject({
+        kind: 'events',
+        items: expect.arrayContaining([{ title: '嘉德秋季雅集' }, { title: '嘉德冬日艺选' }]),
+      });
+      expect(temporary.history.length).toBeLessThanOrEqual(8);
+      expect(temporary.history).toContainEqual({ role: 'user', content: '最近有哪些拍卖会？' });
+      expect(JSON.stringify(temporary.history)).not.toMatch(
+        /明清瓷器|十万元|北京时间|艺术中心|收藏空间|\d{2}:\d{2}/u,
+      );
+      expect((await plan(chat)).memory?.preferences).toEqual(preferences);
+
+      const other = await plan(await newChat());
+      expect(other.history).toEqual([]);
+      expect(other.memory?.preferences ?? {}).toEqual({});
+      expect(other.memory?.lastResult).toBeUndefined();
+      await send(chat, '我说错了，改成上海');
+      expect((await plan(chat)).memory?.preferences).toEqual({ ...preferences, city: '上海' });
+      await send(chat, '清空我的偏好');
+      expect((await plan(chat)).memory?.preferences ?? {}).toEqual({});
+
+      const booking = await newChat();
+      const started = await post(booking, {
+        clientMessageId: randomUUID(),
+        content: '我想预约咨询，我的姓名是模拟访客甲',
+      });
+      expect(started.statusCode, started.body).toBe(202);
+      const { runId } = sendMessageResponseSchema.parse(started.json());
+      await Promise.all(jobs);
+      const waiting = await app.inject({ url: '/api/runs/' + runId, headers });
+      expect(waiting.json().data.status, waiting.body).toBe('waiting_input');
+      const db = await pool.connect();
+      try {
+        const snapshot = await readModelHistory(
+          db,
+          booking.split('/')[3]!,
+          100,
+          '查询专场',
+          new Date(),
+        );
+        expect(snapshot.history).toEqual([]);
+        expect(JSON.stringify(snapshot)).not.toContain('模拟访客甲');
+      } finally {
+        db.release();
+      }
+
       const expire = await refreshGuides(
         pool,
         async (batch) => batch.map(vector),

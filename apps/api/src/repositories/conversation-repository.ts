@@ -436,7 +436,13 @@ export function createConversationRepository(pool = createLazyPool()): Conversat
             runId: null,
           };
         }
-        const history = await readModelHistory(client, id, current.nextSequence);
+        const history = await readModelHistory(
+          client,
+          id,
+          current.nextSequence,
+          dispatch?.question ?? input.content,
+          now,
+        );
         const inserted = await client.query<MessageRow>(
           `INSERT INTO app.messages (id, conversation_id, client_message_id, role, content, sequence, created_at, chat_follow_up)
            VALUES ($1, $2, $3, 'user', $4, $5, $6, $7) RETURNING ${messageColumns}`,
