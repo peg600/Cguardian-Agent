@@ -1,3 +1,4 @@
+import { research } from './research-worker.js';
 import type { EngineDependencies } from './engine.js';
 import { AgentError, checkAbort } from './errors.js';
 import type { FormTask } from './form-planner.js';
@@ -13,7 +14,7 @@ import { recordOperation } from '../adapters/tracing.js';
 
 type ReadServices = Pick<
   EngineDependencies,
-  'lots' | 'model' | 'auctions' | 'retriever' | 'reranker' | 'toolTimeout'
+  'lots' | 'model' | 'auctions' | 'retriever' | 'reranker' | 'toolTimeout' | 'guides'
 >;
 
 export function taskDependencies(task: FormTask, results: TaskDependencyResult[]) {
@@ -35,6 +36,7 @@ export async function executeReadTask(
   if (!parsed.success) throw new AgentError('INVALID_PLAN', '只读处理器收到无效任务。');
   const read = parsed.data;
   const dependencies = taskDependencies(read, results);
+  if (read.research) return research(deps, read, dependencies, options);
   if (read.type === 'synthesis')
     return superviseSynthesis(
       read,

@@ -30,6 +30,19 @@ describe('demo model selection', () => {
       maxOutputTokens: 1024,
     });
   });
+  it.each([
+    [{}, 'demo'],
+    [{ NODE_ENV: 'development' }, 'development'],
+    [{ DEMO_BUDGET_SCOPE: 'development' }, 'development'],
+    [{ DEMO_BUDGET_SCOPE: 'eval' }, 'eval'],
+    [{ NODE_ENV: 'development', DEMO_BUDGET_SCOPE: 'demo' }, 'demo'],
+    [{ NODE_ENV: 'production', DEMO_BUDGET_SCOPE: 'development' }, 'demo'],
+    [{ VERCEL_ENV: 'preview', DEMO_BUDGET_SCOPE: 'development' }, 'demo'],
+    [{ VERCEL_ENV: 'production', DEMO_BUDGET_SCOPE: 'eval' }, 'demo'],
+  ] as const)('resolves the daily counter scope for %o', (env, scope) => {
+    expect(limits(env).scope).toBe(scope);
+  });
+
   it('rejects unpriced models and invalid limits before making a call', () => {
     expect(() => demoRequest({ OPENAI_CHAT_MODEL: 'unknown' }, 'catalogue_extract')).toThrow();
     expect(() => demoRequest({ MODEL_TIMEOUT_MS: '0' }, 'customer_plan')).toThrow();

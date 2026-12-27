@@ -39,7 +39,9 @@ it.skipIf(!connectionString)(
     });
     const operations: string[] = [];
     const opening = '还想了解其他信息吗？';
-    const responseCalls = () => operations.filter((name) => name === 'customer_response').length;
+    const responseCalls = () =>
+      operations.filter((name) => name === 'customer_response' || name === 'research_answer')
+        .length;
     let malformedResponse = false;
     const plans: {
       question: string;
@@ -60,10 +62,12 @@ it.skipIf(!connectionString)(
       const name = request.text.format.name;
       operations.push(name);
       const data = JSON.parse(request.input);
-      if (name === 'customer_plan_v2') plans.push(data);
+      if (name === 'customer_plan_v2' || name === 'research_plan') plans.push(data);
       const output =
-        name === 'guide_selection'
-          ? { route: 'graph', parts: [] }
+        name === 'research_answer'
+          ? malformedResponse
+            ? { paragraphs: 42 }
+            : await localModel.generate(name, z.unknown(), '', data, signal)
           : name === 'customer_response'
             ? malformedResponse
               ? { paragraphs: 42 }
@@ -207,8 +211,8 @@ it.skipIf(!connectionString)(
       for (const [content, expected] of [
         ['最近有哪些拍卖会？', '拍卖日程'],
         ['第一次参拍需要准备哪些材料？', '本人有效身份证件'],
-        ['现在进行的这场还有哪些拍场？有无书画的拍场推荐', '推荐｜墨韵清赏'],
-        ['上海正在进行的拍卖会还有哪些专场？', '当前没有符合条件的进行中拍卖会。'],
+        ['现在进行的这场还有哪些拍场？有无书画的拍场推荐', '墨韵清赏'],
+        ['上海正在进行的拍卖会还有哪些专场？', '当前没有匹配结果。'],
         ['墨韵清赏专场在哪个厅？保证金是多少？', '2300'],
         ['《溪山小景》画了几尾鱼？', '游鱼四尾'],
         ['委托他人代领拍品需要哪些材料？', '提货授权书'],
@@ -241,18 +245,20 @@ it.skipIf(!connectionString)(
           content.includes('委托他人代领')
         ) {
           expect(responseCalls() - beforeResponse).toBe(1);
-          expect(history.json().data.at(-1).content).toContain(opening);
+          expect(operations).toContain('research_check');
+          expect(stream.body).not.toContain('answer.preview');
         }
         if (content.includes('有无书画')) {
           const answer = history.json().data.at(-1).content;
-          expect(answer.match(/专场安排/g)).toHaveLength(1);
+          expect(answer).toContain('北京');
           expect(answer.match(/墨韵清赏/g)).toHaveLength(1);
           expect(answer).toContain('玉色流光');
           expect(answer).not.toMatch(/还有哪些|有无|匹配专场|页|已结束/u);
           expect(stream.body).not.toMatch(/还有哪些|有无|匹配专场|第.*页/u);
-          expect(stream.body).toContain('推荐｜墨韵清赏');
-          const position = /^([1-5])\. 推荐｜墨韵清赏/mu.exec(answer)?.[1];
-          expect(position).toBeDefined();
+          expect(stream.body).toContain('墨韵清赏');
+          const position =
+            answer.split('\n').findIndex((line: string) => line.includes('墨韵清赏')) + 1;
+          expect(position).toBeGreaterThan(0);
           const followUp = await post(path + '/messages', {
             clientMessageId: randomUUID(),
             content: '第' + position + '场详情',
@@ -283,7 +289,15 @@ it.skipIf(!connectionString)(
         expect(duplicate.json().duplicate).toBe(true);
         expect(duplicate.json().runId).toBe(runId);
       }
-      expect(operations).toEqual(expect.arrayContaining(['embedding', 'knowledge_ranking']));
+      expect(operations).toEqual(
+        expect.arrayContaining([
+          'embedding',
+          'research_plan',
+          'research_select',
+          'research_answer',
+          'research_check',
+        ]),
+      );
 
       // Check what reaches the planner after serialization.
       const newChat = async () => {
@@ -346,24 +360,17 @@ it.skipIf(!connectionString)(
         expect(completed.rows).toHaveLength(2);
         expect(responseCalls() - calls).toBe(1);
         const answer = await lastAnswer(path);
-        expect(answer.split(opening)).toHaveLength(2);
-        expect(answer.match(/专场安排/gu)).toHaveLength(1);
-        expect(answer.match(/^\d+\. /gmu)).toEqual(['1. ', '2. ', '3. ', '4. ', '5. ']);
+        const lines = answer.split('\n');
+        expect(lines).toHaveLength(5);
+        expect(lines[1]).toContain('墨韵清赏——中国书画');
+        expect(lines[1]).toContain('A 厅');
+        expect(lines[1]).toMatch(/10:00.*13:00/u);
         expect(answer).not.toMatch(/器物新赏|已结束|匹配专场|第.*页/u);
         expect(answer).toContain('时代色彩');
-        const prose = answer
-          .split('\n')
-          .filter((line) => !/^\d+\. /u.test(line))
-          .join('\n');
-        expect(prose).toContain('中国书画');
-        expect(prose).toContain('墨韵清赏');
-        const listing =
-          /^2\. 墨韵清赏——中国书画 · 即将开始\n([^\n]+)\n北京 · 艺术中心 · A 厅$/mu.exec(answer);
-        expect(listing?.[1]).toMatch(/10:00.*13:00/u);
         await send(path, '第二场详情');
         const detail = await lastAnswer(path);
         expect(detail).toContain('墨韵清赏');
-        expect(detail).toContain(listing![1]);
+        expect(detail).toMatch(/10:00.*13:00/u);
         expect(detail).toContain('A 厅');
         expect(detail).not.toContain('专场安排');
       } finally {
@@ -392,7 +399,8 @@ it.skipIf(!connectionString)(
       }
       expect(responseCalls()).toBeGreaterThan(beforeFallback);
       const facts = await lastAnswer(fallbackChat);
-      expect(facts).toContain('按北京、中国书画筛选');
+      expect(facts).toContain('北京');
+      expect(facts).not.toContain('上海');
       expect(facts).toContain('墨韵清赏');
       expect(facts).not.toContain(opening);
 
@@ -497,9 +505,16 @@ async function checkConcurrentAdmission(pool: Pool) {
         )
       ).rows[0].n,
     );
+  const daily = async () => {
+    const { rows } = await pool.query(
+      "SELECT requests FROM guardian_demo.daily_usage WHERE day=(now() AT TIME ZONE 'UTC')::date",
+    );
+    return Number(rows[0]?.requests ?? 0);
+  };
   const before = await used();
+  const initial = await daily();
   const env = {
-    DEMO_DAILY_LIMIT: '100000',
+    DEMO_DAILY_LIMIT: String(initial + 1),
     DEMO_BUDGET_SCOPE: 'eval',
     DEMO_BUDGET_USD: String(before / dollars + 0.05),
   };
@@ -519,8 +534,28 @@ async function checkConcurrentAdmission(pool: Pool) {
   await settle({ input_tokens: 100, output_tokens: 1 });
   await settle({ input_tokens: 1, output_tokens: 1 });
   expect(await used()).toBe(before + 210_000);
-  await expect(
-    reserveInference({ ...env, DEMO_DAILY_LIMIT: '1' }, request, pool),
-  ).rejects.toMatchObject({ code: 'DEMO_LIMIT' });
-  expect(await used()).toBe(before + 210_000);
+  expect(await daily()).toBe(initial);
+
+  // Both deployments share the last daily slot, even with a local scope in their env.
+  const deployed = { ...env, VERCEL_ENV: 'production' };
+  const last = await Promise.allSettled(
+    ['production', 'preview'].map((VERCEL_ENV) =>
+      reserveInference({ ...env, VERCEL_ENV }, request, pool),
+    ),
+  );
+  expect(last.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  for (const result of last) {
+    if (result.status === 'fulfilled') await result.value({ input_tokens: 100, output_tokens: 1 });
+    else expect(result.reason).toMatchObject({ code: 'DEMO_LIMIT' });
+  }
+  expect(await daily()).toBe(initial + 1);
+  for (const scope of ['development', 'eval']) {
+    const bill = await reserveInference({ ...env, DEMO_BUDGET_SCOPE: scope }, request, pool);
+    await bill({ input_tokens: 100, output_tokens: 1 });
+  }
+  await expect(reserveInference(deployed, request, pool)).rejects.toMatchObject({
+    code: 'DEMO_LIMIT',
+  });
+  expect(await daily()).toBe(initial + 1);
+  expect(await used()).toBe(before + 4 * 210_000);
 }

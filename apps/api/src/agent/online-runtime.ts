@@ -93,7 +93,12 @@ export async function meteredTool<T>(
     | 'cross_encoder'
     | 'retrieval_batch'
     | 'embedding'
-    | 'lot_search',
+    | 'lot_search'
+    | 'search_events'
+    | 'search_sessions'
+    | 'get_session_detail'
+    | 'get_lot_detail'
+    | 'search_policies',
   signal: AbortSignal,
   execute: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {

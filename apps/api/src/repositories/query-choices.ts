@@ -9,6 +9,7 @@ import {
 import { checkDelivery } from '../adapters/knowledge-releases.js';
 import { taskSchema, type FormTask } from '../agent/planner.js';
 import { continuationRequest, type Continuation } from '../agent/continuation.js';
+import { visibleResearch } from '../agent/catalogue-memory.js';
 import { mergedSessionAt } from '../agent/answer-composer.js';
 import type { LotSummary } from '../agent/lot-schemas.js';
 import { domainAnswerSchema, type AgentAnswer, type SessionRef } from '../agent/protocol.js';
@@ -117,6 +118,23 @@ export async function previousSelection(
     )
       return;
     verified.push({ task, parsed });
+  }
+  if (verified.some((r) => r.parsed.data.study)) {
+    if (request.kind === 'page') return;
+    const visible = visibleResearch(
+      row.content,
+      verified.map((r) => r.parsed.data),
+    );
+    const picked = visible[request.index ?? 0];
+    if (
+      !picked ||
+      (request.index === undefined && visible.length !== 1) ||
+      (request.kind === 'lot' && !picked.lot) ||
+      (request.kind === 'session' && picked.lot) ||
+      (request.similar && !picked.lot)
+    )
+      return;
+    return checkedSelection(client, picked.session, request.similar, picked.lot);
   }
   if (verified.length > 1) {
     if (request.kind !== 'session' || request.index === undefined || request.similar) return;

@@ -1,3 +1,4 @@
+import { observations } from './research-contract.js';
 import { lotSummarySchema, type LotSummary } from './lot-schemas.js';
 import { answerSourceSchema, auctionIdSchema, lotIdSchema, lotRefSchema } from '@auction/contracts';
 import { z } from 'zod';
@@ -175,6 +176,7 @@ export const domainAnswerSchema = publicAnswerSchema
   .strict()
   .extend({
     schemaVersion: z.literal(2),
+    study: observations.optional(),
     taskId: taskIdSchema,
     outcome: z.enum([
       'answered',
@@ -226,9 +228,17 @@ export const domainAnswerSchema = publicAnswerSchema
   });
 
 // Keep old rows readable but never silently strip new, malformed protocol fields.
-export const taskAnswerSchema = z.union([domainAnswerSchema, publicAnswerSchema.strict()]);
+const clarificationAnswer = publicAnswerSchema
+  .strict()
+  .extend({ study: observations.extend({ facts: z.tuple([]), stop: z.literal('clarify') }) });
+export const taskAnswerSchema = z.union([
+  domainAnswerSchema,
+  clarificationAnswer,
+  publicAnswerSchema.strict(),
+]);
 export type DomainAnswer = z.infer<typeof domainAnswerSchema>;
-export type AgentAnswer = z.infer<typeof publicAnswerSchema> | DomainAnswer;
+export type AgentAnswer =
+  z.infer<typeof publicAnswerSchema> | DomainAnswer | z.infer<typeof clarificationAnswer>;
 export type SessionList = z.infer<typeof sessionListSchema>;
 export type PolicyData = z.infer<typeof policyDataSchema>;
 

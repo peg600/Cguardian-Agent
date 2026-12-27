@@ -148,6 +148,8 @@ function descendants(items: Row[], initial: string[], accept: (task: Row) => boo
 }
 // The first durable preview reserves a position across retries, resumes and restarts.
 async function previouslyPublished(client: PoolClient, id: string, items: Row[]) {
+  if (items.length && items.every((r) => r.plan.research))
+    return items.filter((t) => t.published && userFacing(t));
   const firstPreviews = await client.query<{ task_id: string }>(
     `SELECT task_id FROM app.run_events WHERE run_id=$1 AND task_id IS NOT NULL
        AND type IN ('answer.preview','answer.preview.feedback','answer.preview.no_evidence')
@@ -230,6 +232,15 @@ export async function publishTaskProgress(
       result: { answer: '请在下方选择要核对的对象。', sources: [], feedback: 'feedback' },
     };
   });
+  // Research rows are evidence for one reviewed delivery, never preview text.
+  if (projected.length && projected.every((r) => r.plan.research)) {
+    if (!projected.every(terminal)) return [];
+    await client.query(
+      'UPDATE app.workflow_tasks SET published=true WHERE run_id=$1 AND NOT published',
+      [id],
+    );
+    return projected.filter(userFacing);
+  }
   const visible = await previouslyPublished(client, id, projected);
   async function preview(taskId: string | null) {
     const answer = aggregate(visible, delivery);
@@ -954,7 +965,9 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
             )
           ) {
             await guardEvidence(client, items);
-            const visible = await previouslyPublished(client, id, items);
+            const visible = row.plan.research
+              ? items.filter(userFacing)
+              : await previouslyPublished(client, id, items);
             if (!visible.includes(last)) visible.push(last);
             if (visible.every((t) => t.result && 'answer' in t.result)) {
               return {

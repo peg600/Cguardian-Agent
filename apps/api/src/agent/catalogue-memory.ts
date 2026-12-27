@@ -65,6 +65,41 @@ function selection(results: DomainAnswer[], expiresAt: number): LastResult | und
   };
 }
 
+// Only full, unambiguous titles that reached the customer can be used as
+// ordinal references. Do not silently retain omitted or reordered candidates.
+export function visibleResearch(content: string, results: DomainAnswer[]) {
+  const positions = new Map<
+    number,
+    {
+      session: NonNullable<ReturnType<typeof sessionFor>>;
+      lot?: import('./lot-schemas.js').LotSummary;
+    }
+  >();
+  function sessionFor(r: DomainAnswer, index: number) {
+    const d = r.data;
+    if (d.kind !== 'session_list') return;
+    const lot = d.lots?.[index];
+    return lot ? d.sessions.find((s) => s.sessionId === lot.sessionId) : d.sessions[index];
+  }
+  for (const r of results) {
+    if (!r.study || r.data.kind !== 'session_list' || r.data.ambiguous) return [];
+    for (const [index, f] of r.study.facts.entries()) {
+      const session = sessionFor(r, index);
+      const lot = r.data.lots?.[index];
+      if (!session || !(lot?.title ?? session.title).startsWith(f.title)) return [];
+      const pos = content.indexOf(f.title);
+      if (pos < 0) continue;
+      const old = positions.get(pos);
+      if (old && (old.session.sessionId !== session.sessionId || old.lot?.lotId !== lot?.lotId))
+        return [];
+      positions.set(pos, { session, ...(lot && { lot }) });
+    }
+  }
+  const ordered = [...positions].sort(([a], [b]) => a - b).map(([, r]) => r);
+  if (ordered.some((r) => !!r.lot !== !!ordered[0]?.lot)) return [];
+  return ordered;
+}
+
 // Reuse only visible catalogue answers that can be matched to the delivered
 // message. A different event, no match or ambiguity supersedes the previous focus.
 export function compactCatalogue(content: string, values: unknown[], createdAt: Date, now: Date) {
@@ -73,6 +108,27 @@ export function compactCatalogue(content: string, values: unknown[], createdAt: 
     const answer = domainAnswerSchema.safeParse(value);
     if (!answer.success) return { content };
     results.push(answer.data);
+  }
+  if (results.some((r) => r.study)) {
+    const expiresAt = +createdAt + catalogueLifetime;
+    if (expiresAt <= +now) return { content: '之前的目录查询已过期。' };
+    const visible = visibleResearch(content, results);
+    if (!visible.length) return { content };
+    const lastResult: LastResult = {
+      expiresAt,
+      kind: visible[0]?.lot ? 'lots' : 'sessions',
+      items: visible.map(({ session, lot }) => ({
+        sessionId: session.sessionId,
+        eventId: session.eventId,
+        title: (lot?.title ?? session.title).slice(0, 100),
+        ...(lot && {
+          lotId: lot.lotId,
+          itemCode: lot.itemCode,
+          artistName: lot.artistName.slice(0, 100),
+        }),
+      })),
+    };
+    return { content, lastResult };
   }
   const rendered = composeAnswer(results).answer;
   if (!rendered || !content.includes(rendered)) return { content };

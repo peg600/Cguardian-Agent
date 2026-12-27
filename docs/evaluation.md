@@ -8,7 +8,7 @@
 | `pnpm test:demo`        | 本地 HTTP 接口、实际图和内存检查点之间的行为                           | 无外部服务                                    |
 | `pnpm test:e2e`         | 面板挂载、布局和样式隔离、SSE 续读、关窗释放、预约插问及草稿恢复       | Chromium。Windows 也会尝试系统 Chrome 或 Edge |
 | `pnpm demo:ingestion`   | 文档图的工具选择、返回结果、块数和复核原因                             | 模拟模型、预解析页面和 OCR 样本               |
-| `pnpm knowledge:sample` | 27 份来源和 31 个知识片段的影子比对                                      | 只读，不连接知识库                            |
+| `pnpm knowledge:sample` | 27 份来源和 31 个知识片段的影子比对                                    | 只读，不连接知识库                            |
 | `pnpm lots:sample`      | 5 件合成拍品首次暂存、重复处理不变                                     | 内存索引                                      |
 | `pnpm eval --validate`  | 13 条样例的结构、分类和约束                                            | 不发模型请求                                  |
 
@@ -45,6 +45,16 @@ Vercel 演示版在本机执行 `pnpm demo:eval`，只跑一条可用 `pnpm demo
 独立服务使用 `.env` 与 `pnpm eval`，费用独立于演示版账本。两种入口均通过[评分逻辑](../apps/api/evals/lib/score.ts)检查计划类型、禁止动作、答案片段、数字、来源、终态和提交次数。报告写入本机 `evals/reports/`。
 
 默认要求所有关键样本通过，且总体通过率达到 `EVAL_MIN_PASS_RATE`，默认值 0.8。这个值是验收门槛。题集规模小，不能外推线上正确率。需要验证检索时另做带版本的文档标注，分别统计 Recall@k、证据适用率、错误金额率和应当拒答的样本。
+
+## 顾客对话回放
+
+先构建演示版，准备仅绑定本机的空白 pgvector 测试库 `auction_demo_qa`，通过 `DEMO_TEST_DATABASE_URL` 指定连接。运行 `node scripts/eval-shoppers.mjs tests/fixtures/shopper-regression.json`。该命令会建立演示数据，使用真实 GPT 和向量接口，产生费用。每批需使用全新隔离库，不能指向线上库。
+
+同目录的 `shopper-extension.json`、`shopper-followup.json` 和 `shopper-verification.json` 与上述文件共四组，各 10 题。每组内按会话执行，保留跟随问题。记录位于本机 `.local`，包括浏览器最终可见答复、端到端时间、响应状态及只读工具类别、选择轮数和终止状态。汇总文件另记模型用量。接口成功不等于答案正确。
+
+[第 41–60 题](../tests/fixtures/shopper-holdout.json)含 9 段会话，现已转为回归题。使用同一脚本单独运行，按[逐题判据](../tests/fixtures/shopper-holdout.criteria.json)核对实际演示库中的日期与条款。题目及判据仅用于评测，服务端不加载。后续验证泛化时另出新题，对两版回答逐题随机交换展示顺序，评分后再揭晓版本。
+
+独立题集在实施前固定题目和判据，在同一批目录和指南上对照运行，首次评分后转为回归题。按事实依据 4 分、诉求覆盖 3 分、可操作性与表达 2 分、适用边界 1 分逐题核验，错误和超时保留在分母内。多轮指代受上轮答复影响，各题并非独立样本。
 
 ## 回归方法
 

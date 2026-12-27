@@ -138,9 +138,28 @@ try {
       if (!ended) body = (await answers.allInnerTexts()).slice(before).join('\n');
       const seconds = Math.round((Date.now() - began) / 100) / 10;
       console.log('complete', i, lastStatus, seconds, ended);
+      // The runner is serial and owns this disposable database. Capture
+      // public tool categories and counts only, never prompts or private traces.
+      const { rows: decisions } = await pool.query(`
+        SELECT plan->'research'->>'tool' AS tool,
+          (result->'study'->>'rounds')::int AS rounds,
+          result->'study'->>'stop' AS stop,
+          jsonb_array_length(result->'study'->'facts') AS records
+        FROM app.workflow_tasks
+        WHERE run_id=(SELECT id FROM app.workflow_runs ORDER BY created_at DESC LIMIT 1)
+        ORDER BY display_order`);
       await appendFile(
         out,
-        JSON.stringify({ i, q, status: lastStatus, seconds, body, notice: status, ended }) + '\n',
+        JSON.stringify({
+          i,
+          q,
+          status: lastStatus,
+          seconds,
+          body,
+          notice: status,
+          ended,
+          decisions,
+        }) + '\n',
       );
       if (!ended || !body.trim() || status || lastStatus !== 202) process.exitCode = 1;
       if (!ended) break;

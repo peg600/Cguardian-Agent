@@ -19,7 +19,7 @@ import {
 import { AgentError, bounded, checkAbort, integerSetting } from './errors.js';
 import { TaskPlanDispatched, type AgentAnswer, type AgentEngine } from './ports.js';
 import { meteredTool, supervisorModel } from './online-runtime.js';
-import { guideContext, reviewedGuidance, type GuideIndex } from './guide-response.js';
+import type { GuideIndex } from './guide-response.js';
 import { customerResponse } from './customer-response.js';
 import { asksForPreferredSessions, preferenceReply } from './preferences.js';
 import { redactContacts } from '../tools/contact-text.js';
@@ -71,12 +71,7 @@ export function createCheckpointedEngine(deps: EngineDependencies): TaskEngine {
               deps.findReviewedFaq!(input.input, s),
             )
           : null;
-        const context = !faq && !input.reference && deps.guides && guideContext(input);
-        if (context && deps.guides && !(await deps.checkpointer.getTuple(config))) {
-          const guide = await reviewedGuidance(context, deps.guides, deps.model, options);
-          if (guide) return guide;
-        }
-        const simpleKnowledge = isSimpleKnowledgeQuestion(input.input);
+        const simpleKnowledge = !deps.guides && isSimpleKnowledgeQuestion(input.input);
         if ((faq || simpleKnowledge) && !(await deps.checkpointer.getTuple(config))) {
           checkAbort(signal);
           const taskId = 'knowledge';

@@ -46,7 +46,7 @@ try {
   const today = await db.query(
     "SELECT requests FROM guardian_demo.daily_usage WHERE day=(now() AT TIME ZONE 'UTC')::date",
   );
-  console.log('Requests today (UTC)', today.rows[0]?.requests ?? 0, '/', daily);
+  console.log('Deployed requests today (UTC)', today.rows[0]?.requests ?? 0, '/', daily);
 } catch {
   console.error('Unable to read the demo ledger. Check the database and run pnpm demo:setup.');
   process.exitCode = 1;

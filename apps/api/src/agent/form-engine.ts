@@ -17,6 +17,8 @@ import {
   TaskPlanDispatched,
   type TaskDependencyResult,
 } from './ports.js';
+import { continuationPlan, continuationRequest } from './continuation.js';
+import { planResearch } from './research-plan.js';
 import { customerResponse } from './customer-response.js';
 import { composeAnswer } from './answer-composer.js';
 import { AgentError, checkAbort } from './errors.js';
@@ -25,6 +27,8 @@ import { formValidationMessages } from '../repositories/form-validation.js';
 import { formTaskSchema, planFormTasks, type FormTask } from './form-planner.js';
 import {
   planTasks,
+  consultationIntent,
+  scheduleTask,
   conditionMet,
   consultationPermitted,
   isConsultationStart,
@@ -126,6 +130,16 @@ export async function executeAgentGraph(
       z.array(formTaskSchema),
       [],
     ).wrapModel(deps.model);
+    if (deps.guides && consultationIntent(source.input) === 'none') {
+      const ref = continuationRequest(source.input);
+      if (ref && ref.kind !== 'page' && ref.index !== undefined) {
+        const selected = continuationPlan(source.input, source.reference, maximum);
+        if (selected) return Promise.resolve(selected);
+      }
+      const direct = scheduleTask(source.input, new Date());
+      if (direct) return Promise.resolve([direct]);
+      return planResearch(planner, source, signal, maximum, order).catch(runtimeFailure);
+    }
     return (
       mode === 'read_only'
         ? planTasks(planner, source, signal, maximum, new Date(), order)

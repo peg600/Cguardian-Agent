@@ -62,9 +62,16 @@ export function charge(model: DemoModel, value: unknown) {
 }
 
 export function limits(env: NodeJS.ProcessEnv) {
+  // Deployment signals take precedence over a copied local budget scope.
+  const deployed =
+    env.NODE_ENV === 'production' ||
+    env.VERCEL === '1' ||
+    env.VERCEL_ENV === 'production' ||
+    env.VERCEL_ENV === 'preview';
+  const local = env.NODE_ENV === 'development' || env.VERCEL_ENV === 'development';
   const scope = z
     .enum(['development', 'eval', 'demo'])
-    .safeParse(env.VERCEL === '1' ? 'demo' : (env.DEMO_BUDGET_SCOPE ?? 'demo'));
+    .safeParse(deployed ? 'demo' : (env.DEMO_BUDGET_SCOPE ?? (local ? 'development' : 'demo')));
   const usd = Number(env.DEMO_BUDGET_USD ?? '25');
   if (!scope.success || !Number.isFinite(usd) || usd <= 0 || usd > 25)
     throw new AgentError('AGENT_CONFIG', '演示费用配置无效。');
@@ -109,15 +116,19 @@ export async function reserveInference(env: NodeJS.ProcessEnv, request: Request,
           SELECT coalesce(sum(coalesce(cost_nanos,reserved_nanos)),0) AS total,
             coalesce(sum(coalesce(cost_nanos,reserved_nanos)) FILTER (WHERE scope=$1),0) AS bucket
           FROM guardian_demo.inference_usage
-        ), admitted AS (
-          INSERT INTO guardian_demo.daily_usage AS d (day, requests)
-          SELECT (now() AT TIME ZONE 'UTC')::date,1 FROM totals
+        ), affordable AS (
+          SELECT 1 FROM totals
           WHERE total+$2::bigint <= $3::bigint AND bucket+$2::bigint <= $4::bigint
+        ), counted AS (
+          INSERT INTO guardian_demo.daily_usage AS d (day, requests)
+          SELECT (now() AT TIME ZONE 'UTC')::date,1 FROM affordable WHERE $1='demo'
           ON CONFLICT (day) DO UPDATE SET requests=d.requests+1 WHERE d.requests<$5
           RETURNING day
         )
         INSERT INTO guardian_demo.inference_usage (id,scope,model,operation,reserved_nanos)
-        SELECT $6,$1,$7,$8,$2::bigint FROM admitted RETURNING id`,
+        SELECT $6,$1,$7,$8,$2::bigint FROM affordable
+        WHERE $1<>'demo' OR EXISTS (SELECT 1 FROM counted)
+        RETURNING id`,
       [limit.scope, reserved, limit.total, limit.bucket, limit.daily, id, model, operation],
     );
     if (!saved.rowCount) throw new AgentError('DEMO_LIMIT', '演示请求或费用额度不足。');
@@ -129,9 +140,10 @@ export async function reserveInference(env: NodeJS.ProcessEnv, request: Request,
       await client.query(
         `WITH refunded AS (
           DELETE FROM guardian_demo.inference_usage WHERE id=$1 AND cost_nanos IS NULL
-          RETURNING (created_at AT TIME ZONE 'UTC')::date AS day
+          RETURNING scope, (created_at AT TIME ZONE 'UTC')::date AS day
         )
-        UPDATE guardian_demo.daily_usage d SET requests=d.requests-1 FROM refunded r WHERE d.day=r.day`,
+        UPDATE guardian_demo.daily_usage d SET requests=d.requests-1
+        FROM refunded r WHERE r.scope='demo' AND d.day=r.day`,
         [id],
       );
       checkAbort(signal);

@@ -7,6 +7,7 @@ export type DemoModel = typeof astra | typeof sol | typeof embeddingModel;
 
 const complex = new Set([
   'customer_plan',
+  'research_plan',
   'customer_plan_v2',
   'supervisor_synthesis',
   'grounded_answer',

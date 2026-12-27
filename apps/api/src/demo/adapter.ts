@@ -136,6 +136,83 @@ function appointmentOnly(text: string) {
 export const localModel: StructuredModel = {
   async generate(name, schema, _system, input, signal) {
     signal.throwIfAborted();
+
+    // Simulate the structured model port in the offline database and browser suites.
+    if (name === 'research_plan') {
+      const { question, memory } = z
+        .object({
+          question: z.string(),
+          memory: z
+            .object({ preferences: z.object({ city: z.string().optional() }).optional() })
+            .optional(),
+        })
+        .parse(input);
+      const { tasks } = propose(question);
+      const goals = tasks.map((t) => {
+        const a = t.arguments;
+        const tool = t.type === 'knowledge' ? 'guides' : a.lot ? 'lots' : 'sessions';
+        const titleContains = a.lot?.title ?? a.q;
+        const city = a.city ?? memory?.preferences?.city;
+        return {
+          tool,
+          objective: t.question,
+          needs: [t.question],
+          filters: {
+            ...(titleContains && { titleContains }),
+            ...(city && { city }),
+            activeOnly: !titleContains,
+            currentEvent: a.currentEvent ?? false,
+          },
+          ...(t.type === 'knowledge' &&
+            (t.dependsOn.length
+              ? { policyScope: 'scoped', scopeFrom: 1 }
+              : { policyScope: 'general' })),
+        };
+      });
+      return schema.parse({ goals });
+    }
+    if (name === 'research_select') {
+      const { goal, followUp, candidates } = z
+        .object({
+          goal: z.object({ tool: z.string() }),
+          followUp: z.string().nullable(),
+          candidates: z.array(z.object({ row: z.number() })),
+        })
+        .parse(input);
+      return schema.parse({
+        action: goal.tool === 'lots' && followUp ? 'inspect' : 'finish',
+        rows: candidates.slice(0, 5).map((c) => c.row),
+        missing: [],
+      });
+    }
+    if (name === 'research_answer') {
+      const { needs, facts } = z
+        .object({
+          needs: z.array(z.object({ id: z.number() })),
+          facts: z.array(
+            z.object({
+              id: z.number(),
+              title: z.string(),
+              fields: z.record(z.string(), z.string()),
+            }),
+          ),
+        })
+        .parse(input);
+      const lines = [
+        ...new Set(facts.map(({ title, fields }) => [title, ...Object.values(fields)].join(' · '))),
+      ];
+      return schema.parse({
+        paragraphs: [
+          {
+            text: lines.join('\n') || '当前没有匹配结果。',
+            needs: needs.map((n) => n.id),
+            evidence: facts.map((f) => f.id),
+            uncertain: !facts.length,
+          },
+        ],
+      });
+    }
+    if (name === 'research_check') return schema.parse({ issues: [] });
     if (name === 'customer_plan_v2' || name === 'customer_plan') {
       const { question } = z.object({ question: z.string() }).parse(input);
       return schema.parse(propose(question));

@@ -1,3 +1,4 @@
+import { writeResearch } from './research-answer.js';
 import { itinerary } from './itinerary.js';
 import { z } from 'zod';
 import type { StructuredModel } from '../adapters/deepseek.js';
@@ -261,6 +262,8 @@ export async function customerResponse(
   const { signal, responseDeadlineAt } = options;
   checkAbort(signal);
   const base = composeAnswer(draft.results);
+  if (draft.results.length && draft.results.every((r) => 'study' in r && r.study))
+    return writeResearch(model, draft, options, base);
   if (!draft.results.length || direct(draft)) return base;
   const facts = scheduleFacts(draft.results);
   const conclusion = itinerary(draft.question, draft.results);

@@ -1,3 +1,4 @@
+import { researchGoal } from './research-contract.js';
 import { followUpCatalogue, refineCatalogue, successiveSessions } from './catalogue-context.js';
 import { continuationPlan } from './continuation.js';
 import { buildSynthesis, synthesisSchema, validateSynthesis } from './synthesis.js';
@@ -80,6 +81,7 @@ const windowSchema = z.strictObject({
   match: z.enum(['overlap', 'start', 'fit']),
 });
 const metadata = {
+  research: researchGoal.optional(),
   arguments: modelTaskSchema.shape.arguments.extend({ window: windowSchema.optional() }),
   visibility,
   planRevision: z.int().positive().max(6).optional(),
@@ -261,6 +263,20 @@ export function validateTaskOrder<T extends FormTask>(
   const version = tasks[0]?.schemaVersion;
   for (const task of tasks) {
     validateSynthesis(task, all);
+    if (task.research) {
+      const { tool, scopeFrom } = task.research;
+      const expected = tool === 'guides' ? 'knowledge' : tool === 'clarify' ? 'clarify' : 'auction';
+      if (
+        version !== 2 ||
+        task.type !== expected ||
+        (tool === 'events') !== (task.arguments.intent === 'events') ||
+        (tool === 'lots') !== Boolean(task.arguments.lot) ||
+        (scopeFrom
+          ? task.dependsOn.length !== 1 || task.dependsOn[0] !== 'read' + scopeFrom
+          : task.dependsOn.length !== 0)
+      )
+        throw new AgentError('INVALID_PLAN', '研究任务与工具或依赖不符。');
+    }
     if (
       task.schemaVersion !== version ||
       (!version &&
