@@ -16,7 +16,12 @@ if (
   !target.pathname.slice(1)
 )
   throw Error('Set DATABASE_URL_UNPOOLED or CHECKPOINT_DATABASE_URL to a direct demo connection.');
-const pool = new Pool({ connectionString, max: 3, connectionTimeoutMillis: 10000 });
+const pool = new Pool({
+  connectionString,
+  max: 3,
+  connectionTimeoutMillis: 20000,
+  query_timeout: 30000,
+});
 try {
   const catalogueOnly = process.argv.includes('--catalogue-only');
   const guidesOnly = process.argv.includes('--guides-only');

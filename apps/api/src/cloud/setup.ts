@@ -99,18 +99,21 @@ async function updateIndex(
   catalogue?: Pick<Samples, 'events' | 'sessions'>,
 ) {
   const db = drizzle(pool);
+  // Leave vectors in Postgres. Pulling every embedding through a remote connection
+  // makes a metadata-only refresh as expensive as a full import.
   const cached = new Map(
     (
-      await pool.query<{ fingerprint: string; vector: string }>(
-        'SELECT fingerprint, embedding::text AS vector FROM guardian_demo.search WHERE embedding IS NOT NULL',
+      await pool.query<{ id: string; fingerprint: string }>(
+        'SELECT id, fingerprint FROM guardian_demo.search WHERE embedding IS NOT NULL',
       )
-    ).rows.map((row) => [row.fingerprint, row.vector]),
+    ).rows.map((row) => [row.id, row.fingerprint]),
   );
   const items = objects.map((obj) => ({
     ...obj,
     fingerprint: hash(JSON.stringify([embeddingModel, dimensions, obj.body])),
   }));
-  const missing = items.filter((item) => !cached.has(item.fingerprint));
+  const missing = items.filter((item) => cached.get(item.id) !== item.fingerprint);
+  const generated = new Map<string, string>();
   // Bootstrap the catalogue before model credentials are issued. Leave missing
   // vectors NULL so a later full import can populate them without placeholders.
   if (!embed && cached.size && missing.length)
@@ -122,7 +125,7 @@ async function updateIndex(
       AbortSignal.timeout(45_000),
     );
     if (vectors.length !== batch.length) throw Error('Missing embeddings');
-    batch.forEach((row, i) => cached.set(row.fingerprint, JSON.stringify(vectors[i])));
+    batch.forEach((row, i) => generated.set(row.id, JSON.stringify(vectors[i])));
   }
   await db.transaction(async (tx) => {
     await tx.execute('SELECT pg_advisory_xact_lock(2061127, 6)');
@@ -152,14 +155,29 @@ async function updateIndex(
           .returning({ id: auctions.id });
         if (!saved.length) throw Error('Non-demo session');
       }
-      await tx.execute('DELETE FROM guardian_demo.search');
-    } else {
-      await tx.execute("DELETE FROM guardian_demo.search WHERE kind='guide'");
     }
+    const ids = sql.join(
+      items.map((item) => sql`${item.id}`),
+      sql`, `,
+    );
+    await tx.execute(sql`DELETE FROM guardian_demo.search
+      WHERE (${Boolean(catalogue)} OR kind='guide') AND id NOT IN (${ids})`);
     for (const item of items) {
-      await tx.execute(sql`INSERT INTO guardian_demo.search (id,kind,body,payload,fingerprint,embedding)
+      const vector = generated.get(item.id);
+      // A concurrent import may have invalidated a cache hit after the read.
+      // In that case roll back instead of reusing a different or missing vector.
+      const saved =
+        await tx.execute(sql`INSERT INTO guardian_demo.search AS old (id,kind,body,payload,fingerprint,embedding)
         VALUES (${item.id},${item.kind},${item.body},${JSON.stringify(item.payload)}::jsonb,
-          ${item.fingerprint},${cached.get(item.fingerprint) ?? null}::vector)`);
+          ${item.fingerprint},${vector ?? null}::vector)
+        ON CONFLICT (id) DO UPDATE SET body=EXCLUDED.body,payload=EXCLUDED.payload,
+          fingerprint=EXCLUDED.fingerprint,embedding=COALESCE(EXCLUDED.embedding,old.embedding)
+        WHERE old.kind=EXCLUDED.kind AND (EXCLUDED.embedding IS NOT NULL
+          OR (old.fingerprint=EXCLUDED.fingerprint AND old.embedding IS NOT NULL)
+          OR (${!embed} AND old.embedding IS NULL))
+        RETURNING embedding IS NOT NULL AS ready`);
+      if (!saved.rows.length || (embed && !saved.rows[0]?.ready))
+        throw Error('Index changed during refresh. Retry setup.');
     }
   });
   return {
