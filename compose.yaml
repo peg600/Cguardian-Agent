@@ -1,0 +1,105 @@
+name: auction-local
+
+x-postgres-url: &db-url postgresql://postgres:${POSTGRES_PASSWORD:?Run pnpm init:local first}@db:5432/auction_agent
+x-database: &database
+  DATABASE_URL: *db-url
+  CHECKPOINT_DATABASE_URL: *db-url
+
+x-service: &service
+  image: auction-api:local
+  build: .
+  profiles: [app]
+  init: true
+  depends_on:
+    setup: { condition: service_completed_successfully }
+
+x-application: &application
+  <<: *database
+  SESSION_SECRET: ${SESSION_SECRET:?Run pnpm init:local first}
+  WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:5173}
+  MODEL_PROVIDER: ${MODEL_PROVIDER:-deepseek}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4.1-mini}
+  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+  DEEPSEEK_CHAT_MODEL: ${DEEPSEEK_CHAT_MODEL:-deepseek-flash}
+  KNOWLEDGE_RELEASES: database
+  RAGFLOW_BASE_URL: ${COMPOSE_RAGFLOW_BASE_URL:-http://host.docker.internal:8080}
+  RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+  RAGFLOW_DATASET_IDS: ${RAGFLOW_DATASET_IDS:-}
+  RERANK_MODE: ${RERANK_MODE:-none}
+  RERANK_BASE_URL: http://tei-rerank
+  LANGFUSE_ENABLED: "false"
+
+services:
+  db:
+    image: postgres:19-bookworm
+    environment:
+      POSTGRES_DB: auction_agent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run pnpm init:local first}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["db-data:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auction_agent"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  setup:
+    <<: *service
+    depends_on:
+      db: { condition: service_healthy }
+    environment: *database
+    command: ["sh", "-ec", "node apps/api/migrate.mjs && node apps/api/dist/db/setup-checkpoints.js && node apps/api/dist/db/seed.js"]
+
+  api:
+    <<: *service
+    environment:
+      <<: *application
+      API_HOST: 0.0.0.0
+    ports: ["127.0.0.1:3001:3001"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/live').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    <<: *service
+    command: ["node", "apps/api/dist/worker.js"]
+    environment:
+      <<: *application
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      LOT_SEARCH_ENABLED: ${LOT_SEARCH_ENABLED:-false}
+      LOT_ES_USER: ${LOT_ES_USER:-}
+      LOT_ES_PASSWORD: ${LOT_ES_PASSWORD:-}
+
+  # Optional local search infrastructure. The worker uses a separate read-only identity.
+  es01:
+    profiles: [search]
+    image: elasticsearch:8.11.3
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-}
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    volumes: ["es-data:/usr/share/elasticsearch/data"]
+
+  tei:
+    profiles: [search]
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    command: ["--model-id", "Qwen/Qwen3-Embedding-0.6B"]
+    volumes: ["embedding-model:/data"]
+
+  tei-rerank:
+    profiles: [search]
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    command: ["--model-id", "BAAI/bge-reranker-base"]
+    ports: ["127.0.0.1:8082:80"]
+    volumes: ["rerank-model:/data"]
+
+volumes:
+  db-data:
+  es-data:
+  embedding-model:
+  rerank-model:

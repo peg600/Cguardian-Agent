@@ -1,0 +1,121 @@
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { expect, test } from '@playwright/test';
+
+test('deployed handler streams the sample answers to the production widget', async ({ page }) => {
+  const connection = process.env.DEMO_TEST_DATABASE_URL;
+  test.skip(!connection, 'Run the database suite first on an isolated pgvector database');
+  const target = new URL(connection);
+  if (target.hostname !== '127.0.0.1' || target.pathname !== '/auction_demo_qa' || target.search)
+    throw Error('Dedicated test database required');
+
+  // Reproduce the rewrite at the HTTP boundary. Serve the actual Vite bundle.
+  let api;
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname.startsWith('/api/')) {
+      url.searchParams.set('__route', url.pathname.slice(5));
+      req.url = '/api' + url.search;
+      return api(req, res);
+    }
+    const path = url.pathname === '/' ? '/index.html' : url.pathname;
+    if (path !== '/index.html' && !/^\/assets\/[\w-]+\.(js|css)$/.test(path))
+      return res.writeHead(404).end();
+    const body = await readFile('dist' + path);
+    const mime = path.endsWith('.js')
+      ? 'text/javascript'
+      : path.endsWith('.css')
+        ? 'text/css'
+        : 'text/html';
+    res.writeHead(200, { 'Content-Type': mime + '; charset=utf-8' }).end(body);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const saved = { ...process.env };
+  const original = globalThis.fetch;
+  try {
+    Object.assign(process.env, {
+      OPENAI_API_KEY: 'fixture',
+      DATABASE_URL: connection,
+      CHECKPOINT_DATABASE_URL: connection,
+      WEB_ORIGIN: origin,
+      SESSION_SECRET: randomBytes(32).toString('hex'),
+      WORKER_CONCURRENCY: '3',
+      DEMO_DAILY_LIMIT: '100000',
+    });
+    const { localModel } = await import('../../apps/api/dist/demo/adapter.js');
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      if (String(url) === 'https://api.openai.com/v1/embeddings')
+        return Response.json({
+          usage: { prompt_tokens: 12, total_tokens: 12 },
+          data: [{ index: 0, embedding: Array(1024).fill(0.1) }],
+        });
+      if (String(url) !== 'https://api.openai.com/v1/responses')
+        throw Error('Unexpected destination');
+      const name = body.text.format.name;
+      const input = JSON.parse(body.input);
+      const output =
+        name === 'knowledge_ranking'
+          ? { ids: input.candidates.map((c) => c.id) }
+          : name === 'policy_evidence_layout'
+            ? {
+                mode: 'combine',
+                selected: input.evidence.flatMap((e) => e.sentences.map((s) => s.id)),
+                followUp: 'none',
+              }
+            : await localModel.generate(name, { parse: (value) => value }, '', input, init.signal);
+      return Response.json({
+        status: 'completed',
+        usage: { input_tokens: 300, output_tokens: 80, total_tokens: 380 },
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            status: 'completed',
+            content: [{ type: 'output_text', text: JSON.stringify(output) }],
+          },
+        ],
+      });
+    };
+    api = (await import('../../api/index.mjs')).default;
+    const failed = [];
+    page.on('response', (res) => {
+      if (res.url().includes('/api/') && res.status() >= 400) failed.push(res.status());
+    });
+    const ready = await page.request.get(origin + '/api/health/ready');
+    expect(ready.status(), await ready.text()).toBe(200);
+    for (const [example, answer] of [
+      ['专场咨询', '2300'],
+      ['拍品查询', '游鱼四尾'],
+      ['提货指南', '提货授权书'],
+    ]) {
+      await page.goto(origin);
+      await page.getByRole('button', { name: new RegExp(example) }).click();
+      await page.getByRole('button', { name: '发送', exact: true }).click();
+      await expect(page.getByRole('dialog')).toContainText(answer, { timeout: 10000 });
+    }
+    expect(failed).toEqual([]);
+  } finally {
+    await page.close();
+    server.closeAllConnections();
+    server.close();
+    globalThis.fetch = original;
+    for (const name of [
+      'OPENAI_API_KEY',
+      'DATABASE_URL',
+      'CHECKPOINT_DATABASE_URL',
+      'WEB_ORIGIN',
+      'SESSION_SECRET',
+      'WORKER_CONCURRENCY',
+      'DEMO_DAILY_LIMIT',
+      'AUCTION_PROFILE',
+    ]) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  }
+});

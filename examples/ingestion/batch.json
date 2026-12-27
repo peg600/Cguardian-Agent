@@ -1,0 +1,14 @@
+[
+  {
+    "file": "pickup.pdf",
+    "key": "pickup-guide",
+    "title": "示例提货说明",
+    "url": null,
+    "scope": {
+      "kind": "general"
+    },
+    "template": "auto",
+    "effectiveAt": "2026-01-01T00:00:00Z",
+    "expiresAt": "2099-01-01T00:00:00Z"
+  }
+]

@@ -1,0 +1,58 @@
+{
+  "sources": [
+    {
+      "title": "提货说明 · 受托代领",
+      "url": "https://auction.example.com/guide/pickup",
+      "datasetId": "sample-guides",
+      "documentId": "sample-doc-0",
+      "approved": true,
+      "version": "示例规则-v1",
+      "effectiveAt": "2020-01-01T00:00:00Z",
+      "expiresAt": "2099-01-01T00:00:00Z",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "预展说明",
+      "url": "https://auction.example.com/guide/preview",
+      "datasetId": "sample-guides",
+      "documentId": "sample-doc-1",
+      "approved": true,
+      "version": "示例规则-v1",
+      "effectiveAt": "2020-01-01T00:00:00Z",
+      "expiresAt": "2099-01-01T00:00:00Z",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "墨韵清赏竞买说明",
+      "url": "https://auction.example.com/guide/ink",
+      "datasetId": "sample-guides",
+      "documentId": "sample-doc-2",
+      "approved": true,
+      "version": "示例规则-v1",
+      "effectiveAt": "2020-01-01T00:00:00Z",
+      "expiresAt": "2099-01-01T00:00:00Z",
+      "scope": {
+        "kind": "session",
+        "sessionId": "demo-session-autumn-ink",
+        "eventId": "demo-event-autumn-2026"
+      }
+    },
+    {
+      "title": "秋季预展时段",
+      "url": "https://auction.example.com/guide/preview",
+      "datasetId": "sample-guides",
+      "documentId": "sample-doc-3",
+      "approved": true,
+      "version": "示例规则-v1",
+      "effectiveAt": "2020-01-01T00:00:00Z",
+      "expiresAt": "2099-01-01T00:00:00Z",
+      "scope": {
+        "kind": "general"
+      }
+    }
+  ]
+}

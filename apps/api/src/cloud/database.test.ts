@@ -1,0 +1,225 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { setupDemo } from './setup.js';
+import { createSearch } from './search.js';
+import { buildCloudApp } from './app.js';
+import { reserveInference, dollars } from './budget.js';
+import { sol } from './models.js';
+import { localModel } from '../demo/adapter.js';
+import { createConversationResponseSchema, sendMessageResponseSchema } from '@auction/contracts';
+
+const connectionString = process.env.DEMO_TEST_DATABASE_URL;
+const vector = () => Array<number>(1024).fill(0.1);
+const signal = new AbortController().signal;
+
+// Exercise the real migrations, SQL, leases, checkpointer, GPT adapter and SSE.
+// No external HTTP or provider keys are needed.
+it.skipIf(!connectionString)(
+  'serves verified synthetic catalogue and scoped rules through the cloud worker group',
+  async () => {
+    const url = new URL(connectionString!);
+    if (url.hostname !== '127.0.0.1' || url.pathname !== '/auction_demo_qa' || url.search)
+      throw Error('Use a dedicated loopback auction_demo_qa database');
+    const pool = new Pool({ connectionString });
+    const jobs = new Set<Promise<void>>();
+    const origin = 'http://127.0.0.1:5173';
+    vi.stubEnv('WEB_ORIGIN', origin);
+    vi.stubEnv('OPENAI_API_KEY', 'fixture');
+    vi.stubEnv('DEMO_DAILY_LIMIT', '100000');
+    vi.stubEnv('SESSION_SECRET', randomBytes(32).toString('hex'));
+    vi.stubEnv('DATABASE_URL', connectionString);
+    vi.stubEnv('CHECKPOINT_DATABASE_URL', connectionString);
+    vi.stubEnv('AUCTION_PROFILE', 'vercel');
+    vi.stubEnv('WORKER_CONCURRENCY', '3');
+    const app = buildCloudApp((job) => {
+      jobs.add(job);
+    });
+    const operations: string[] = [];
+    const sdk: typeof fetch = async (address, init) => {
+      const request = JSON.parse(String(init?.body));
+      if (String(address) === 'https://api.openai.com/v1/embeddings') {
+        operations.push('embedding');
+        return Response.json({
+          usage: { prompt_tokens: 12, total_tokens: 12 },
+          data: [{ index: 0, embedding: vector() }],
+        });
+      }
+      if (String(address) !== 'https://api.openai.com/v1/responses')
+        throw Error('Unexpected provider');
+      const name = request.text.format.name;
+      operations.push(name);
+      const data = JSON.parse(request.input);
+      const output =
+        name === 'knowledge_ranking'
+          ? { ids: data.candidates.map((c: { id: string }) => c.id) }
+          : name === 'policy_evidence_layout'
+            ? {
+                mode: 'combine',
+                selected: data.evidence.flatMap((e: { sentences: { id: number }[] }) =>
+                  e.sentences.map((s) => s.id),
+                ),
+                followUp: 'none',
+              }
+            : await localModel.generate(name, z.unknown(), '', data, signal);
+      return Response.json({
+        status: 'completed',
+        usage: {
+          input_tokens: 300,
+          output_tokens: 80,
+          total_tokens: 380,
+          output_tokens_details: { reasoning_tokens: 24 },
+        },
+        output: [
+          {
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: JSON.stringify(output) }],
+          },
+        ],
+      });
+    };
+    vi.stubGlobal('fetch', sdk);
+    try {
+      const staged = await setupDemo(pool, null);
+      expect(staged.embedded).toBe(0);
+      const first = await setupDemo(pool, async (batch) => batch.map(vector));
+      expect(first.embedded).toBe(staged.pendingEmbeddings);
+      expect(first.pendingEmbeddings).toBe(0);
+      expect(first.indexed).toBe(13);
+      expect(
+        (
+          await setupDemo(pool, async () => {
+            throw Error('Unexpected re-embedding');
+          })
+        ).embedded,
+      ).toBe(0);
+      const search = createSearch(pool, async (batch) => batch.map(vector));
+      const ink = {
+        kind: 'session' as const,
+        eventId: 'demo-event-autumn-2026',
+        sessionId: 'demo-session-autumn-ink',
+      };
+      expect(
+        await search.retriever.retrieve('保证金', signal, {
+          ...ink,
+          sessionId: 'demo-session-autumn-jade',
+        }),
+      ).toEqual([]);
+      expect(await search.retriever.retrieve('保证金', signal, ink)).toHaveLength(2);
+      const offline = createSearch(pool, async () => {
+        throw Error('Embedding timeout');
+      });
+      expect(await offline.retriever.retrieve('代领', signal)).toHaveLength(3);
+      const located = await search.lots.locate({ itemCode: 8101 }, signal);
+      if (located.outcome !== 'selected') throw Error('Lot missing');
+      const ref = { lotId: located.lot.lotId, recordVersion: located.lot.recordVersion };
+      expect(await search.lots.detail(ref, signal)).toMatchObject({ title: '溪山小景' });
+      expect(
+        await search.lots.similar({ ...ref, recordVersion: 'a'.repeat(64) }, {}, signal),
+      ).toEqual([]);
+      const similar = await search.lots.similar(ref, {}, signal);
+      expect(similar.length).toBeGreaterThan(0);
+      expect(similar.every((lot) => lot.lotId !== ref.lotId)).toBe(true);
+
+      const ready = await app.inject({ url: '/health/ready' });
+      expect(ready.statusCode, ready.body).toBe(200);
+      const visitor = await app.inject({
+        method: 'POST',
+        url: '/api/visitor-session',
+        payload: {},
+        headers: { origin },
+      });
+      const headers = { origin, cookie: visitor.headers['set-cookie']!.toString().split(';')[0]! };
+      const rejected = await app.inject({
+        method: 'POST',
+        url: '/api/conversations',
+        headers,
+        payload: { clientConversationId: randomUUID(), title: 'visitor@example.test' },
+      });
+      expect(rejected.statusCode).toBe(422);
+      expect(rejected.body).not.toContain('visitor@example.test');
+      const post = (url: string, payload: Record<string, string>) =>
+        app.inject({ method: 'POST', url, headers, payload });
+      for (const [content, expected] of [
+        ['墨韵清赏专场在哪个厅？保证金是多少？', '2300'],
+        ['《溪山小景》画了几尾鱼？', '游鱼四尾'],
+        ['委托他人代领拍品需要哪些材料？', '提货授权书'],
+      ] as const) {
+        const session = await post('/api/conversations', { clientConversationId: randomUUID() });
+        const { data } = createConversationResponseSchema.parse(session.json());
+        const path = '/api/conversations/' + data.id;
+        const input = { clientMessageId: randomUUID(), content };
+        const sent = await post(path + '/messages', input);
+        expect(sent.statusCode, sent.body).toBe(202);
+        const { runId } = sendMessageResponseSchema.parse(sent.json());
+        expect(jobs.size).toBeGreaterThan(0);
+        await Promise.all(jobs);
+        const current = await app.inject({ url: '/api/runs/' + runId, headers });
+        expect(current.json().data.status, JSON.stringify([current.json(), operations])).toBe(
+          'completed',
+        );
+        const stream = await app.inject({ url: '/api/runs/' + runId + '/events', headers });
+        expect(stream.headers['content-type']).toContain('text/event-stream');
+        expect(stream.body).toContain('run.completed');
+        const history = await app.inject({ url: path + '/messages', headers });
+        expect(history.body).toContain(expected);
+        const duplicate = await post(path + '/messages', input);
+        expect(duplicate.json().duplicate).toBe(true);
+        expect(duplicate.json().runId).toBe(runId);
+      }
+      expect(operations).toEqual(expect.arrayContaining(['embedding', 'knowledge_ranking']));
+      const unsettled = await pool.query(
+        'SELECT count(*) AS n FROM guardian_demo.inference_usage WHERE cost_nanos IS NULL',
+      );
+      expect(Number(unsettled.rows[0].n)).toBe(0);
+      await checkConcurrentAdmission(pool);
+    } finally {
+      await Promise.allSettled(jobs);
+      await app.close();
+      await pool.end();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  },
+  45000,
+);
+
+async function checkConcurrentAdmission(pool: Pool) {
+  const used = async () =>
+    Number(
+      (
+        await pool.query(
+          'SELECT coalesce(sum(coalesce(cost_nanos,reserved_nanos)),0) AS n FROM guardian_demo.inference_usage',
+        )
+      ).rows[0].n,
+    );
+  const before = await used();
+  const env = {
+    DEMO_DAILY_LIMIT: '100000',
+    DEMO_BUDGET_SCOPE: 'eval',
+    DEMO_BUDGET_USD: String(before / dollars + 0.05),
+  };
+  const request = { model: sol, operation: 'concurrency_test', body: {}, maxOutput: 4000 } as const;
+  const results = await Promise.allSettled(
+    Array.from({ length: 4 }, () => reserveInference(env, request, pool)),
+  );
+  const allowed = results.filter((r) => r.status === 'fulfilled');
+  expect(allowed).toHaveLength(1);
+  for (const r of results)
+    if (r.status === 'rejected') expect(r.reason).toMatchObject({ code: 'DEMO_LIMIT' });
+  const settle = allowed[0]!.value;
+  const reserved = await used();
+  expect(reserved).toBeGreaterThan(before);
+  await settle(undefined);
+  expect(await used()).toBe(reserved);
+  await settle({ input_tokens: 100, output_tokens: 1 });
+  await settle({ input_tokens: 1, output_tokens: 1 });
+  expect(await used()).toBe(before + 210_000);
+  await expect(
+    reserveInference({ ...env, DEMO_DAILY_LIMIT: '1' }, request, pool),
+  ).rejects.toMatchObject({ code: 'DEMO_LIMIT' });
+  expect(await used()).toBe(before + 210_000);
+}

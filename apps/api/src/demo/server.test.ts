@@ -1,0 +1,142 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { demoServer } from './server.js';
+import { isolateDemo } from './environment.js';
+import { localModel } from './adapter.js';
+
+const ink = '墨韵清赏专场在哪个厅？保证金是多少？';
+const jade = '玉色流光专场的保证金是多少？查不到就帮我预约咨询';
+const fields = {
+  name: '访客',
+  question: '需要核实保证金',
+  auctionSessionId: 'demo-session-autumn-jade',
+  consent: true,
+};
+const apps: ReturnType<typeof demoServer>[] = [];
+function setup(model?: typeof localModel) {
+  const app = demoServer(model);
+  apps.push(app);
+  const post = (payload: Record<string, unknown>, path = 'turn') =>
+    app.inject({ method: 'POST', url: '/api/demo/' + path, payload });
+  const ask = async (text: string, sessionId?: string) => {
+    const res = await post({ text, sessionId });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json();
+  };
+  return { app, post, ask };
+}
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await Promise.all(apps.splice(0).map((app) => app.close()));
+});
+describe('local desk over HTTP and the checkpointed graph', () => {
+  it('uses the scoped amount and never reuses it for another lot or an ambiguous request', async () => {
+    const { ask } = setup();
+    const result = await ask(ink);
+    expect(result.answer).toMatch(/A 厅/);
+    expect(result.answer).toContain('2300');
+    expect(result.sources).toHaveLength(1);
+    const id = result.sessionId;
+    expect((await ask('这场的保证金呢？', id)).answer).toContain('2300');
+    expect((await ask('查询《溪山小景》的拍品详情', id)).answer).toContain('溪山小景');
+    expect((await ask('这场的保证金呢？', id)).choices).toHaveLength(2);
+    expect((await ask('墨韵清赏和玉色流光的保证金分别是多少？', id)).answer).not.toContain('2300');
+    expect((await ask('墨韵清赏的保证金多久退还？', id)).answer).not.toContain('2300');
+    expect((await ask('提货在哪里？', id)).answer).not.toContain('授权书');
+  });
+  it('retains list filters on a page request and strips unavailable links', async () => {
+    const { ask } = setup();
+    expect((await ask('云间拾墨专场在哪个厅？')).answer).toContain('展厅 2');
+    const first = await ask('有哪些书画专场？');
+    expect(first.answer).not.toMatch(/目录[：:]\s*(?:\n|$)|\/sessions\//);
+    const next = await ask('第2页', first.sessionId);
+    expect(next.answer).toMatch(/第\s*2\s*页|2\s*\/\s*2/);
+  });
+  it('requires missing evidence and explicit conditional intent to open a conditional draft', async () => {
+    const { ask } = setup();
+    expect((await ask(ink + '查不到就帮我预约咨询')).form).toBeUndefined();
+    expect((await ask('玉色流光专场的保证金是多少？')).form).toBeUndefined();
+    const choice = await ask('保证金是多少？查不到就帮我预约咨询');
+    const opened = await ask(choice.choices[1], choice.sessionId);
+    expect(opened.form.status).toBe('collecting');
+    expect(opened.answer).not.toMatch(/example\.com|\/sessions\//);
+  });
+  it('isolates drafts, checks consent and version, preserves a side question and replays one receipt', async () => {
+    const { ask, post } = setup();
+    const { sessionId, form } = await ask(jade);
+    const other = await ask('你好');
+    const update = { sessionId, action: 'prepare', version: form.version, fields };
+    expect((await post({ ...update, sessionId: other.sessionId })).statusCode).toBe(409);
+    expect((await post({ ...update, action: 'confirm', fields: undefined })).statusCode).toBe(409);
+    for (const patch of [
+      { consent: false },
+      { name: 'demo@example.test' },
+      { question: '给 demo@example.test 发邮件' },
+      { auctionSessionId: 'unknown' },
+    ]) {
+      expect((await post({ ...update, fields: { ...fields, ...patch } })).statusCode).toBe(400);
+    }
+    const ready = (await post(update)).json().form;
+    expect(ready.status).toBe('ready');
+    expect((await post(update)).statusCode).toBe(409);
+    const side = await ask('委托他人代领拍品需要什么材料？', sessionId);
+    expect(side.form).toEqual(ready);
+    expect(side.answer).toContain('授权书');
+    const confirm = { sessionId, version: ready.version, action: 'confirm' };
+    const receipt = (await post(confirm)).json();
+    expect(receipt.answer).toContain('DEMO-');
+    expect((await post(confirm)).json().answer).toBe(receipt.answer);
+    expect((await post({ sessionId }, 'close')).statusCode).toBe(200);
+    expect((await post(confirm)).statusCode).toBe(410);
+  });
+  it('never repeats a booking request while paging or retains a conflicting city', async () => {
+    const { ask, post } = setup();
+    const { sessionId, form } = await ask('有哪些书画专场？顺便帮我预约咨询');
+    expect((await post({ sessionId, version: form.version, action: 'cancel' })).statusCode).toBe(
+      200,
+    );
+    expect((await ask('第2页', sessionId)).form).toBeUndefined();
+    await ask('上海的墨韵清赏保证金是多少？', sessionId);
+    expect((await ask('那这场保证金多少？', sessionId)).answer).not.toContain('2300');
+  });
+  it('invalidates cancelled versions and rejects stale IDs', async () => {
+    const { ask, post } = setup();
+    const { sessionId, form } = await ask('预约咨询');
+    const cancel = { sessionId, version: form.version, action: 'cancel' };
+    expect((await post(cancel)).json().form).toBeUndefined();
+    expect((await ask('预约咨询', sessionId)).form.version).toBeGreaterThan(form.version);
+    expect((await post(cancel)).statusCode).toBe(409);
+    expect((await post({ sessionId: randomUUID(), text: '你好' })).statusCode).toBe(410);
+  });
+  it('refuses cross-origin requests, extra fields and oversized payloads', async () => {
+    const { app, post } = setup();
+    expect(
+      (await app.inject({ url: '/api/demo/info', headers: { origin: 'https://outside.example' } }))
+        .statusCode,
+    ).toBe(403);
+    expect((await post({ text: '你好', confirmed: true })).statusCode).toBe(400);
+    expect((await post({ text: 'x'.repeat(9000) })).statusCode).toBe(400);
+  });
+  it('limits model turns without throttling the metadata endpoint', async () => {
+    const { app, post } = setup({ ...localModel });
+    for (let i = 0; i < 12; i++) expect((await post({ text: '你好' })).statusCode).toBe(200);
+    expect((await post({ text: '你好' })).statusCode).toBe(429);
+    expect((await app.inject('/api/demo/info')).statusCode).toBe(200);
+  });
+  it('disables inherited tracing, then handles a complete local turn without fetch', async () => {
+    const env: NodeJS.ProcessEnv = {
+      LANGSMITH_TRACING: 'true',
+      LANGCHAIN_DEBUG: 'true',
+      LANGFUSE_ENABLED: 'true',
+    };
+    isolateDemo(env);
+    expect([env.LANGSMITH_TRACING, env.LANGCHAIN_DEBUG, env.LANGFUSE_ENABLED]).toEqual([
+      'false',
+      'false',
+      'false',
+    ]);
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('network disabled'));
+    await setup().ask(ink);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

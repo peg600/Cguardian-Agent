@@ -1,0 +1,73 @@
+[
+  {
+    "lotId": "90001",
+    "sessionId": "ax-2026-xy001-008-024",
+    "itemCode": 8101,
+    "artistName": "云山客",
+    "title": "溪山小景",
+    "sourceUrl": "https://auction.example.com/auctions/item-detail?categoryId=AX-2026-XY001-008-024&auctionId=AX-2026-XY001&itemCode=8101",
+    "eventId": "ax-2026-xy001",
+    "passages": [
+      {
+        "kind": "dedicatee",
+        "quote": "上款“青松先生”即青松客"
+      },
+      {
+        "kind": "provenance",
+        "quote": "本幅直接征集自青松客家属"
+      },
+      {
+        "kind": "depiction",
+        "quote": "绘游鱼四尾"
+      },
+      {
+        "kind": "negation",
+        "quote": "不画一笔水"
+      },
+      {
+        "kind": "age",
+        "quote": "九十五岁"
+      }
+    ]
+  },
+  {
+    "lotId": "90002",
+    "sessionId": "ax-2026-xy001-008-025",
+    "itemCode": 8102,
+    "artistName": "云山客",
+    "title": "苇岸双禽",
+    "sourceUrl": "https://auction.example.com/auctions/item-detail?categoryId=AX-2026-XY001-008-025&auctionId=AX-2026-XY001&itemCode=8102",
+    "eventId": "ax-2026-xy001",
+    "passages": []
+  },
+  {
+    "lotId": "90003",
+    "sessionId": "ax-2026-xy001-008-026",
+    "itemCode": 8103,
+    "artistName": "云山客",
+    "title": "云栖晚照",
+    "sourceUrl": "https://auction.example.com/auctions/item-detail?categoryId=AX-2026-XY001-008-026&auctionId=AX-2026-XY001&itemCode=8103",
+    "eventId": "ax-2026-xy001",
+    "passages": []
+  },
+  {
+    "lotId": "90004",
+    "sessionId": "ax-2026-xy001-008-027",
+    "itemCode": 8104,
+    "artistName": "云山客",
+    "title": "静水浅滩",
+    "sourceUrl": "https://auction.example.com/auctions/item-detail?categoryId=AX-2026-XY001-008-027&auctionId=AX-2026-XY001&itemCode=8104",
+    "eventId": "ax-2026-xy001",
+    "passages": []
+  },
+  {
+    "lotId": "90005",
+    "sessionId": "ax-2026-xy001-008-028",
+    "itemCode": 8105,
+    "artistName": "云山客",
+    "title": "听雨小舟",
+    "sourceUrl": "https://auction.example.com/auctions/item-detail?categoryId=AX-2026-XY001-008-028&auctionId=AX-2026-XY001&itemCode=8105",
+    "eventId": "ax-2026-xy001",
+    "passages": []
+  }
+]

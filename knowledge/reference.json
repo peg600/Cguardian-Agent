@@ -1,0 +1,42 @@
+{
+  "checkedOn": "2026-12-06",
+  "timezone": "Asia/Shanghai",
+  "documents": [
+    {
+      "title": "提货说明 · 受托代领",
+      "url": "https://auction.example.com/guide/pickup",
+      "kind": "guide",
+      "chunks": [
+        "提货须核对拍品归属及有效凭证。",
+        "委托他人代领拍品，请携带签署的提货授权书、代理人证件及买受人身份证明复印件。",
+        "提货前请核对结算凭证。"
+      ]
+    },
+    {
+      "title": "预展说明",
+      "url": "https://auction.example.com/guide/preview",
+      "kind": "guide",
+      "chunks": [
+        "预展是正式开拍前供访客查看作品的活动。",
+        "现场可向工作人员索取图录。"
+      ]
+    },
+    {
+      "title": "墨韵清赏竞买说明",
+      "url": "https://auction.example.com/guide/ink",
+      "kind": "guide",
+      "chunks": [
+        "墨韵清赏专场竞买保证金为 2300 元。",
+        "仅适用于墨韵清赏专场。"
+      ]
+    },
+    {
+      "title": "秋季预展时段",
+      "url": "https://auction.example.com/guide/preview",
+      "kind": "schedule",
+      "chunks": [
+        "预展开放时间为每日十时至十七时。请提前安排。"
+      ]
+    }
+  ]
+}
