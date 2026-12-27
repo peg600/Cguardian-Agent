@@ -57,7 +57,7 @@ test('桌面高度随窗口变化并受上下限约束，宿主页样式独立',
   await expect(heading.getByRole('button')).toHaveCSS('width', '44px');
   await expect(heading.getByRole('button')).toHaveCSS('height', '44px');
   await expect(page.locator('dialog:modal')).toHaveCount(0);
-  await expect(dialog.getByRole('heading', { name: '智能客服' })).toBeVisible();
+  await expect(heading.getByRole('heading')).toHaveText('嘉德智能助手');
   await expect(page.locator('body')).toHaveCSS('margin', '13px');
   await expect(page.locator('#outside')).toHaveCSS('color', 'rgb(24, 51, 77)');
   for (const [height, expected] of [
@@ -132,7 +132,7 @@ test('仅首次发送建会话，流中断后续读，关窗断开并清空记�
   expect(api.sent).toEqual(['请问竞买保证金是多少？']);
   await expect(dialog).not.toContainText(/历史会话|历史记录|AI\s*生成/);
   await expect(dialog.getByRole('button', { name: /点赞|点踩|有帮助|没帮助/ })).toHaveCount(0);
-  await page.getByRole('button', { name: '关闭智能客服' }).click();
+  await page.getByRole('button', { name: '关闭嘉德智能助手' }).click();
   await expectUnmounted(page);
   await expect.poll(() => api.connected).toBe(false);
   const count = api.calls.length;

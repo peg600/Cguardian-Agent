@@ -7,7 +7,7 @@ import ClarificationCard from './ClarificationCard.vue'
 import AnswerContent from './AnswerContent.vue'
 
 defineOptions({ name: 'ChatPanel' })
-withDefaults(defineProps<{ title?: string; notice?: string }>(), { title: '智能客服', notice: '' })
+withDefaults(defineProps<{ title?: string; notice?: string }>(), { title: '嘉德智能助手', notice: '' })
 const emit = defineEmits<{ close: [] }>()
 const panel = ref<HTMLDialogElement>()
 const feed = ref<HTMLDivElement>()
