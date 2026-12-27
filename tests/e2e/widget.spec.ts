@@ -49,7 +49,13 @@ async function send(page: Page, api: WidgetApi, text: string) {
 
 test('桌面高度随窗口变化并受上下限约束，宿主页样式独立', async ({ page, api }) => {
   const dialog = await open(page);
-  await expect(dialog.locator(':scope > header')).toHaveCSS('background-color', 'rgb(193, 32, 51)');
+  const heading = dialog.locator(':scope > header');
+  await expect(heading).toHaveCSS('background-color', 'rgb(193, 32, 51)');
+  await expect(heading).toHaveCSS('height', '54px');
+  await expect(heading.getByRole('heading')).toHaveCSS('font-size', '16px');
+  await expect(heading.locator('.badge')).toHaveCSS('width', '30px');
+  await expect(heading.getByRole('button')).toHaveCSS('width', '44px');
+  await expect(heading.getByRole('button')).toHaveCSS('height', '44px');
   await expect(page.locator('dialog:modal')).toHaveCount(0);
   await expect(dialog.getByRole('heading', { name: '智能客服' })).toBeVisible();
   await expect(page.locator('body')).toHaveCSS('margin', '13px');
@@ -77,6 +83,8 @@ test('窄屏为右侧模态抽屉，小屏占满可视区，支持自定义标�
   await expect(page.locator('dialog:modal')).toBeVisible();
   await expect.poll(() => dialog.boundingBox()).toEqual({ x: 623, y: 0, width: 400, height: 768 });
   await page.setViewportSize({ width: 375, height: 812 });
+  await expect(dialog.locator(':scope > header')).toHaveCSS('height', '50px');
+  await expect(dialog.locator('header button svg')).toHaveCSS('width', '18px');
   await expect.poll(() => dialog.boundingBox()).toEqual({ x: 0, y: 0, width: 375, height: 812 });
   await page.keyboard.press('Escape');
   await expectUnmounted(page);

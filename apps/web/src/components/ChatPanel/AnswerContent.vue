@@ -80,14 +80,14 @@ function sourceLink(value: string | null) {
   margin-left: 6px;
   border-radius: 4px;
   padding: 0 6px;
-  background: #f5f3f0;
-  color: #675d51;
+  background: var(--chat-muted);
+  color: var(--chat-secondary);
   font: 500 12px/1.7 sans-serif;
   vertical-align: 1px;
 }
 .status.live {
   color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 8%, white);
+  background: var(--chat-tint);
 }
 .line.numbered:has(.listing) {
   margin-bottom: 1px;
@@ -95,7 +95,7 @@ function sourceLink(value: string | null) {
 .line.numbered:has(.listing) + .line,
 .line.numbered:has(.listing) + .line + .line {
   padding-inline-start: 26px;
-  color: #646466;
+  color: var(--chat-secondary);
   font-size: 14px;
 }
 .number {
@@ -107,11 +107,11 @@ function sourceLink(value: string | null) {
   margin-top: 4px;
   border-radius: 50%;
   color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 8%, white);
+  background: var(--chat-tint);
   font: 600 12px/1 sans-serif;
 }
 .sources {
-  border-top: 1px solid #eeeae9;
+  border-top: 1px solid var(--chat-border);
   margin: 11px 0 -4px;
   padding-top: 9px;
   font-size: 14px;
@@ -133,7 +133,7 @@ summary svg {
 }
 summary svg:last-child {
   margin-left: auto;
-  color: #857e7a;
+  color: var(--chat-secondary);
   font-size: 14px;
 }
 details[open] summary svg:last-child {
@@ -141,7 +141,7 @@ details[open] summary svg:last-child {
 }
 .excerpt {
   margin: 8px 0;
-  color: #646466;
+  color: var(--chat-secondary);
   font-size: 13px;
   white-space: pre-wrap;
 }

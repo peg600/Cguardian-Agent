@@ -52,12 +52,12 @@ watch(
   gap: 8px;
   margin-top: 16px;
   padding-top: 14px;
-  border-top: 1px solid #e8e5e2;
+  border-top: 1px solid var(--chat-border);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .clarification > span {
-  color: #716f70;
+  color: var(--chat-secondary);
   font-size: 14px;
 }
 .choices {
@@ -66,7 +66,7 @@ watch(
   gap: 8px;
 }
 .choices button {
-  border: 1px solid #e7e4e2;
+  border: 1px solid var(--chat-border);
   border-radius: 10px;
   color: var(--color-primary);
   background: white;

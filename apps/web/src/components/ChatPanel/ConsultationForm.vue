@@ -215,7 +215,7 @@ function chooseAuction(event: Event) {
 .consultation-form {
   margin: 0 0 14px;
   padding: 15px;
-  border: 1px solid #e7e4e2;
+  border: 1px solid var(--chat-border);
   border-radius: 12px;
   background: white;
   line-height: 1.7;
@@ -245,7 +245,7 @@ function chooseAuction(event: Event) {
   border: 0;
 }
 .muted {
-  color: #716f70;
+  color: var(--chat-secondary);
   font-size: 12px;
 }
 dl {
@@ -261,7 +261,7 @@ dd {
   white-space: pre-wrap;
 }
 dt {
-  color: #716f70;
+  color: var(--chat-secondary);
 }
 details {
   margin: 8px 0 12px;
@@ -282,7 +282,7 @@ select {
   width: 100%;
   margin: 6px 0;
   padding: 8px;
-  border: 1px solid #c8bdb0;
+  border: 1px solid #afb1c4;
   border-radius: 4px;
   background: white;
   color: inherit;

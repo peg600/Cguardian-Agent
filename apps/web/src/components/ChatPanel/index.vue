@@ -237,12 +237,6 @@ onBeforeUnmount(() => {
       @keydown.esc.stop.prevent="emit('close')"
       @click="outside">
       <header class="heading">
-        <svg class="waves" viewBox="0 0 200 78" fill="none" stroke="currentColor" stroke-width=".65" aria-hidden="true">
-          <path
-            v-for="n in 16"
-            :key="n"
-            :d="`M-5 ${87 + n * 3} C70 ${96 - n * 2} 88 ${5 + n * 3} 141 ${33 + n * 3} S188 ${65 - n * 5} 218 ${17 - n * 4}`" />
-        </svg>
         <span class="badge"><ChatIcon name="service" /></span>
         <h2>{{ title }}</h2>
         <button class="close" type="button" :aria-label="'关闭' + title" @click="emit('close')">
