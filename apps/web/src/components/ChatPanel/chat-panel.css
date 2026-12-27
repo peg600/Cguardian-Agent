@@ -188,25 +188,28 @@
 }
 .quick button {
   font-size: 13.5px;
-  border: 1px solid var(--chat-border);
-  color: #434d5c;
-  background: white;
+  font-weight: 500;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 36%, white);
+  color: var(--color-primary);
+  background: var(--chat-tint);
   border-radius: 25px;
-  min-height: 33px;
+  min-height: 36px;
   flex: 1;
   white-space: nowrap;
 }
-.quick button:hover:enabled {
-  background: var(--chat-tint);
-  color: var(--color-primary);
-  border-color: currentColor;
+.quick button:is(:hover, :active, :focus-visible):enabled {
+  color: white;
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  outline-color: var(--color-primary);
 }
 .quick button:disabled {
-  opacity: 0.6;
+  color: #75808f;
+  border-color: var(--chat-border);
+  background: var(--chat-muted);
 }
 .quick svg {
   font-size: 16px;
-  color: var(--chat-accent);
 }
 .composer form {
   box-sizing: border-box;

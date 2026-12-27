@@ -85,6 +85,9 @@ const writing = computed(
   () => expired.value || sending.value || formSubmitting.value || !!choosing.value || cancelling.value
 )
 const canSend = computed(() => !writing.value && !busy.value)
+// 首页示例可直接换成快捷问题，手动编辑后保留草稿。
+const prefilled = ref(false)
+const hasDraft = computed(() => !prefilled.value && !!draft.value.trim())
 const blocked = computed(() => writing.value || busyForChanges.value)
 // 同一任务的澄清选项只挂在最后一条回答下
 const choicesByMessage = computed(() => {
@@ -150,10 +153,11 @@ watch(
 async function send(question?: string) {
   if (!canSend.value) return
   if (question) {
-    if (draft.value.trim()) return
+    if (hasDraft.value) return
     updateDraft(question)
   }
   if (!draft.value.trim()) return
+  prefilled.value = false
   following = true
   await sendMessage()
   await nextTick()
@@ -166,14 +170,16 @@ function enter(event: KeyboardEvent) {
   void send()
 }
 function onInput(event: Event) {
+  prefilled.value = false
   updateDraft((event.target as HTMLTextAreaElement).value)
 }
 // 宿主可预填问题，保留访客编辑过的草稿，发送仍由访客确认。
-function fillQuestion(question: string, previous = '') {
+function fillQuestion(question: string) {
   if (!canSend.value || !question.trim() || question.length > 4000) return false
   editor.value?.focus({ preventScroll: true })
-  if (draft.value.trim() && draft.value !== previous) return false
+  if (hasDraft.value) return false
   updateDraft(question)
+  prefilled.value = true
   return true
 }
 defineExpose({ fillQuestion })
@@ -345,7 +351,7 @@ onBeforeUnmount(() => {
               v-for="item in shortcuts"
               :key="item.label"
               type="button"
-              :disabled="!canSend || !!draft.trim()"
+              :disabled="!canSend || hasDraft"
               @click="send(item.question)">
               <ChatIcon :name="item.icon" />{{ item.label }}
             </button>

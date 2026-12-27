@@ -91,6 +91,29 @@ test('窄屏为右侧模态抽屉，小屏占满可视区，支持自定义标�
   expect(api.calls).toEqual([]);
 });
 
+for (const [name, question, width] of [
+  ['拍卖日程', '最近有哪些拍卖会？', 1440],
+  ['竞买指南', '第一次参拍需要准备哪些材料？', 375],
+  ['预约咨询', '我想预约咨询', 320],
+] as const) {
+  test(name + '在新会话中可直接作为第一条消息发送', async ({ page, api }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const dialog = await open(page);
+    const shortcuts = dialog.locator('.quick button');
+    await expect(shortcuts).toHaveCount(3);
+    for (const button of await shortcuts.all()) {
+      expect(await button.isEnabled()).toBe(true);
+      await expect(button).toHaveCSS('color', 'rgb(193, 32, 51)');
+    }
+    expect(api.calls).toEqual([]);
+    await dialog.getByRole('button', { name, exact: true }).click();
+    await expect.poll(() => api.sent).toEqual([question]);
+    await expect.poll(() => api.connected).toBe(true);
+    await expect(shortcuts.first()).toBeDisabled();
+    expect(api.conversations).toHaveLength(1);
+  });
+}
+
 test('仅首次发送建会话，流中断后续读，关窗断开并清空记录', async ({ page, api }) => {
   const dialog = await open(page);
   expect(api.calls).toEqual([]);

@@ -102,15 +102,24 @@ test('deployed handler streams the sample answers to the production widget', asy
         .toBeGreaterThan(0);
     }
     const dialog = page.getByRole('dialog');
-    await page.getByRole('navigation').getByRole('button', { name: '竞买指南' }).click();
+    const nav = page.getByRole('navigation');
+    await expect(nav.getByRole('link')).toHaveText(['首页']);
+    await expect(nav.getByRole('button')).toHaveCount(0);
     const composer = dialog.getByRole('textbox', { name: '输入问题' });
-    await expect(composer).toHaveValue('第一次参拍需要准备哪些材料？');
+    const firstExample = page.getByRole('button', { name: /专场咨询/ });
+    await firstExample.click();
+    await expect(composer).toHaveValue('墨韵清赏专场在哪个厅？保证金是多少？');
     await composer.fill('保留我的问题');
-    await page.getByRole('navigation').getByRole('button', { name: '拍卖日程' }).click();
+    await page.getByRole('button', { name: /提货指南/ }).click();
     await expect(composer).toHaveValue('保留我的问题');
+    await expect(dialog.getByRole('button', { name: '拍卖日程' })).toBeDisabled();
     await composer.fill('');
+    await firstExample.click();
+    await expect(dialog.getByRole('button', { name: '拍卖日程' })).toBeEnabled();
     const shortcut = (name) => dialog.getByRole('button', { name, exact: true }).click();
     await shortcut('拍卖日程');
+    await expect(dialog).toContainText('最近有哪些拍卖会？');
+    await expect(dialog).not.toContainText('墨韵清赏专场在哪个厅？');
     await expect(dialog).toContainText('拍卖日程（北京时间）', { timeout: 10000 });
     await expect(dialog).toContainText('即将开始');
     await expect(dialog).not.toContainText(/已结束|夏日藏趣|\/events\//u);

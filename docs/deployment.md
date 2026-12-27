@@ -6,7 +6,7 @@
 
 1. 执行 `pnpm build:shared`，在 Nuxt 项目中从工作区包 `@auction/chat-widget` 导入 [ChatPanel](../apps/web/src/components/ChatPanel/index.vue)。页面用 `v-if` 控制挂载，收到 `close` 时卸载面板。`title` 默认为“智能客服”。
 2. [chatApi.ts](../apps/web/src/api/chatApi.ts) 在 setup 阶段读取 `useRuntimeConfig()`。每次请求和重连时调用 `~/utils/fetchUtils` 的 `getGFetchHeaders(config.public)`，再设置 JSON 或 SSE 请求头。
-3. 面板通过 Teleport 挂到 `body` 下，宿主主题应使 `--color-primary` 在 `body` 可用。可选的 `--color-brand` 用于快捷图标和输入框焦点，省略时沿用主色。顶栏在桌面端高 54px，窄屏高 50px，另计顶部安全区。所有组件样式均限定在局部。宽屏宽度 400px，高度取视口的 80%，通常限制在 600 至 800px，矮于 600px 的窗口以可见高度为限。低于 64rem 时从右侧滑入，宽度不超过可用空间。
+3. 面板通过 Teleport 挂到 `body` 下，宿主主题应使 `--color-primary` 在 `body` 可用。可选的 `--color-brand` 用于输入框焦点，省略时沿用主色。顶栏在桌面端高 54px，窄屏高 50px，另计顶部安全区。所有组件样式均限定在局部。宽屏宽度 400px，高度取视口的 80%，通常限制在 600 至 800px，矮于 600px 的窗口以可见高度为限。低于 64rem 时从右侧滑入，宽度不超过可用空间。
 4. 官网反向代理同源 `/api` 到 Fastify，保留访客 Cookie、Origin 和事件游标。将 `WEB_ORIGIN` 配置为浏览器实际访问的官网源。对会话事件流关闭代理缓冲，避免合并多帧后才输出。组件在关闭时释放客户端连接，已提交的后台操作仍以服务端记录为准。
 
 ## 本机检查

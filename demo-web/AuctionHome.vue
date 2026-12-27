@@ -7,23 +7,16 @@ const visible = ref(window.matchMedia('(width >= 64rem)').matches);
 const panel = ref();
 const launcher = ref();
 const hint = ref('');
-const services = [
-  ['拍卖日程', '最近有哪些拍卖会？'],
-  ['竞买指南', '第一次参拍需要准备哪些材料？'],
-  ['预约咨询', '我想预约咨询'],
-];
 const examples = [
   ['专场咨询', '墨韵清赏专场在哪个厅？保证金是多少？'],
   ['拍品查询', '云山客的《溪山小景》画了什么？'],
   ['提货指南', '委托他人代领拍品需要哪些材料？'],
 ];
-let previous = '';
 
 async function ask(question) {
   visible.value = true;
   await nextTick();
-  if (panel.value?.fillQuestion(question, previous)) {
-    previous = question;
+  if (panel.value?.fillQuestion(question)) {
     hint.value = '';
   } else {
     hint.value = '请先处理对话框中的消息，再选择示例。';
@@ -33,7 +26,6 @@ async function ask(question) {
 async function close() {
   visible.value = false;
   hint.value = '';
-  previous = '';
   await nextTick();
   launcher.value?.focus({ preventScroll: true });
 }
@@ -52,14 +44,6 @@ async function close() {
       </a>
       <nav aria-label="首页导航">
         <a href="#home" aria-current="page">首页</a>
-        <button
-          v-for="[label, question] in services"
-          :key="label"
-          type="button"
-          @click="ask(question)"
-        >
-          {{ label }}
-        </button>
       </nav>
       <span class="demo-label">智能客服演示</span>
     </header>
