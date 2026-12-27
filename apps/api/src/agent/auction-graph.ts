@@ -2,6 +2,8 @@ import { Annotation, StateGraph, START, END } from '@langchain/langgraph';
 import { defineTool } from '@auction/agent-runtime';
 import {
   auctionEventsQuerySchema,
+  auctionSessionsQuerySchema,
+  auctionStatusLabels,
   auctionSessionSchema,
   auctionEventSchema,
   auctionIdSchema,
@@ -11,7 +13,7 @@ import type { EngineDependencies } from './engine.js';
 import { AgentError, bounded, checkAbort } from './errors.js';
 import { auctionFilterInstructions, taskSchema, type AgentTask } from './planner.js';
 import type { AgentAnswer, RuntimeOptions, TaskDependencyResult } from './ports.js';
-import { answerAuctions } from '../tools/auctions.js';
+import { answerAuctions, auctionPlace, auctionTime, auctionTitle } from '../tools/auctions.js';
 import { onlineRuntime } from './online-runtime.js';
 import {
   domainAnswerSchema,
@@ -27,13 +29,12 @@ const state = Annotation.Root({
   eventId: Annotation<string | null>(),
   result: Annotation<DomainAnswer | null>(),
 });
-const format = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  dateStyle: 'short',
-  timeStyle: 'short',
-  hour12: false,
+const eventSearch = auctionEventsQuerySchema.extend({
+  activeOnly: z.boolean().optional(),
+  dateFrom: auctionSessionsQuerySchema.shape.dateFrom,
+  dateTo: auctionSessionsQuerySchema.shape.dateTo,
+  endedBy: auctionSessionsQuerySchema.shape.endedBy,
 });
-const localDate = (iso: string) => format.format(new Date(iso));
 type Catalogue = Pick<EngineDependencies, 'model' | 'auctions' | 'toolTimeout'>;
 const detailInput = z.strictObject({ sessionId: auctionIdSchema, eventId: auctionIdSchema });
 const detailOutput = z.object({ data: auctionSessionSchema, event: auctionEventSchema }).nullable();
@@ -51,7 +52,7 @@ export async function executeAuction(
   const listEvents = defineTool({
     name: 'search_events',
     roles: ['auction'],
-    inputSchema: auctionEventsQuerySchema,
+    inputSchema: eventSearch,
     outputSchema: z.object({
       data: z.array(auctionEventSchema).max(5),
       total: z.int().nonnegative(),
@@ -150,14 +151,20 @@ export async function executeAuction(
     });
   const graph = new StateGraph(state)
     .addNode('events', async () => {
-      const q = args.eventQuery ?? args.q;
+      const q = (args.eventQuery ?? args.q)?.trim();
+      const activeOnly =
+        eventOnly && !q && !args.status && !args.dateFrom && !args.dateTo && !args.endedBy;
       const number = eventOnly ? (args.page ?? 1) : 1;
       const page = await runtime.call('search_events', {
         page: number,
         pageSize: 5,
         ...(q && { q }),
         ...(args.city && { city: args.city }),
+        ...(activeOnly && { activeOnly }),
         ...(eventOnly && args.status && { status: args.status }),
+        ...(eventOnly && args.dateFrom && { dateFrom: args.dateFrom }),
+        ...(eventOnly && args.dateTo && { dateTo: args.dateTo }),
+        ...(eventOnly && args.endedBy && { endedBy: args.endedBy }),
       });
       const list = eventListSchema.parse({
         kind: 'event_list',
@@ -179,20 +186,28 @@ export async function executeAuction(
         return { eventId: task.selectedEvent };
       }
       if (!eventOnly && list.total === 1) return { eventId: list.events[0]!.eventId };
-      const lines = page.data.map(
-        (e) =>
-          `• ${e.title}｜${e.city} · ${e.venue}｜${localDate(e.startsAt)} 至 ${localDate(e.endsAt)}｜${e.sessionCount} 个专场\n  /events/${e.id}`,
+      const pages = Math.ceil(page.total / 5);
+      const lines = page.data.map((e, i) =>
+        [
+          `${i + 1}. ${auctionTitle(e)} · ${auctionStatusLabels[e.status]}`,
+          auctionTime(e.startsAt, e.endsAt),
+          `${e.city} · ${auctionPlace(e.venue, e.isDemo)} · ${e.sessionCount} 个专场`,
+        ].join('\n'),
       );
-      const title = page.isDemo ? '本地演示拍卖会' : '中国嘉德收录拍卖会';
       const text = !list.total
         ? page.total
-          ? `共 ${page.total} 场，第 ${number} 页没有结果。请指定第 1 至 ${Math.ceil(page.total / 5)} 页。`
-          : '目录中没有符合条件的拍卖会，请核对城市或名称。'
+          ? `共 ${page.total} 场，第 ${number} 页没有结果。请指定第 1 至 ${pages} 页。`
+          : activeOnly
+            ? '当前没有拍卖日程。'
+            : '没有查到符合条件的拍卖会，请核对名称、城市或日期。'
         : [
-            `${title}（北京时间，共 ${page.total} 场，第 ${number}/${Math.ceil(page.total / 5)} 页，列出 ${lines.length} 场）`,
+            '拍卖日程（北京时间）',
             ...lines,
-            ...(list.ambiguous ? ['请提供拍卖会的完整名称或年份，再核对所属专场。'] : []),
-          ].join('\n');
+            ...(pages > 1 ? [`共 ${page.total} 场，第 ${number}/${pages} 页。`] : []),
+            list.ambiguous
+              ? '请提供拍卖会的完整名称或年份，再核对所属专场。'
+              : '想了解哪场拍卖会的专场安排？请告诉我拍卖会名称。',
+          ].join('\n\n');
       return { result: answer(text, list, eventOutcome(list)) };
     })
     .addNode('sessions', async ({ eventId }) => {
@@ -244,15 +259,17 @@ export async function executeAuction(
         total: 1,
       });
       const text = [
-        (s.isDemo ? '本地演示 · ' : '') + s.title,
-        `${event.title}｜${event.city} · ${event.venue}`,
-        event.address + (s.hall ? ' · ' + s.hall : ''),
-        `北京时间 ${localDate(s.startsAt)} 至 ${localDate(s.endsAt)}（${s.status === 'ended' ? '已结束，可预约拍后咨询' : s.status === 'upcoming' ? '即将开始' : '进行中'}）`,
+        `${auctionTitle(s)} · ${auctionStatusLabels[s.status]}`,
+        `${auctionTitle(event)}｜${event.city} · ${auctionPlace(event.venue, event.isDemo)}`,
+        event.address + (s.hall ? ' · ' + auctionPlace(s.hall, s.isDemo) : ''),
+        `北京时间 ${auctionTime(s.startsAt, s.endsAt)}`,
         ...(event.previewStartsAt && event.previewEndsAt
-          ? [`拍卖会预展 ${localDate(event.previewStartsAt)} 至 ${localDate(event.previewEndsAt)}`]
+          ? [`拍卖会预展 ${auctionTime(event.previewStartsAt, event.previewEndsAt)}`]
           : []),
         ...(s.lotCount !== null ? [`收录拍品 ${s.lotCount} 件`] : []),
-        `目录 /sessions/${s.id}`,
+        s.status === 'ended'
+          ? '如需了解拍后事项，可预约咨询。'
+          : '可以继续查询本专场的拍品或参拍规则。',
       ].join('\n');
       return { result: answer(text, data, 'answered') };
     })

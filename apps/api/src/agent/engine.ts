@@ -146,7 +146,7 @@ export function createAgentEngine(
         maxTools,
         toolTimeout,
         reranker,
-        ...(!cloud && { findReviewedFaq: createReviewedFaqLookup(env) }),
+        findReviewedFaq: search?.findReviewedFaq ?? createReviewedFaqLookup(env),
         validateModel: () => {
           if (!modelKey(env)) throw new AgentError('AGENT_NOT_CONFIGURED', '智能服务配置不完整。');
         },

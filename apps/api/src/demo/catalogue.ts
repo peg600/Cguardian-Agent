@@ -121,15 +121,22 @@ export function localCatalogue() {
     const data = rows.find((row) => row.id === id);
     return data ? { data, event: parents.find((p) => p.id === data.eventId)! } : null;
   };
-  auctions.listEvents = async (q) => {
+  auctions.listEvents = async (q, now) => {
+    const day = (date: string) => Date.parse(date + 'T00:00:00+08:00');
     const list = parents.filter(
       (p) =>
         (!q.q || p.title.includes(q.q)) &&
         (!q.city || p.city === q.city) &&
-        (!q.status || p.status === q.status),
+        (!q.status || p.status === q.status) &&
+        (!q.activeOnly || Date.parse(p.endsAt) > now.getTime()) &&
+        (!q.dateFrom || Date.parse(p.endsAt) > day(q.dateFrom)) &&
+        (!q.dateTo || Date.parse(p.startsAt) < day(q.dateTo) + 86400000) &&
+        (!q.endedBy || Date.parse(p.endsAt) < day(q.endedBy) + 86400000),
     );
     return {
-      data: list.slice((q.page - 1) * q.pageSize, q.page * q.pageSize),
+      data: list
+        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.id.localeCompare(b.id))
+        .slice((q.page - 1) * q.pageSize, q.page * q.pageSize),
       total: list.length,
       isDemo: true,
     };

@@ -4,7 +4,13 @@ import type { z } from 'zod';
 import { fixtureAuctions, createMemoryForms } from '../../evals/lib/fixtures.js';
 import { sampleAutumnCatalogue } from '../db/seeds/sample.js';
 import { createCheckpointedEngine } from './engine.js';
-import { planFormTasks, consultationIntent, orderedFormTasks, type FormTask } from './planner.js';
+import {
+  planTasks,
+  planFormTasks,
+  consultationIntent,
+  orderedFormTasks,
+  type FormTask,
+} from './planner.js';
 import { randomUUID } from 'node:crypto';
 
 const { event, sessions } = sampleAutumnCatalogue();
@@ -101,6 +107,131 @@ function fixture() {
   return { query, events, detail, list, engine, retrieve, generate, reserve };
 }
 
+describe('auction schedule', () => {
+  const now = new Date('2026-12-27T16:01:00Z'); // Monday in Beijing
+  const direct = (question: string) =>
+    planTasks(
+      {
+        generate: async () => {
+          throw new Error('unexpected model call');
+        },
+      },
+      { ...input, input: question },
+      signal,
+      5,
+      now,
+      'generated',
+    );
+
+  it.each(['最近有哪些拍卖会？', '查询拍卖日程', '近期的拍卖会', '接下来有什么拍卖会？'])(
+    'queries ongoing and upcoming events without a time cap or a model call: %s',
+    async (question) => {
+      const f = fixture();
+      const [task] = await direct(question);
+      expect(task).toMatchObject({
+        type: 'auction',
+        arguments: { intent: 'events', status: null, dateFrom: null, dateTo: null },
+      });
+      f.events.mockResolvedValueOnce({ data: [], total: 0, isDemo: true });
+      const result = await f.engine.executeTask(task!, [], { signal });
+      expect(result).toMatchObject({ outcome: 'no_match', answer: '当前没有拍卖日程。' });
+      expect(f.events.mock.calls[0]?.[0]).toEqual({ page: 1, pageSize: 5, activeOnly: true });
+      expect(f.generate).not.toHaveBeenCalled();
+      expect(f.list).not.toHaveBeenCalled();
+    },
+  );
+  it('keeps the empty schedule response intact in a full standard conversation', async () => {
+    const f = fixture();
+    f.events.mockResolvedValueOnce({ data: [], total: 0, isDemo: false });
+    const result = await f.engine.execute(
+      { ...input, input: '最近有哪些拍卖会？' },
+      {
+        signal,
+        forms: createMemoryForms(input.runId, input.conversationId).runtime,
+        emit: async () => {},
+      },
+    );
+    expect(result).toMatchObject({ answer: '当前没有拍卖日程。' });
+    expect(f.generate).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['今天有哪些拍卖会？', { dateFrom: '2026-12-28', dateTo: '2026-12-28' }],
+    ['本周北京拍卖日程', { dateFrom: '2026-12-28', dateTo: '2027-01-03', city: '北京' }],
+    ['下周的拍卖会有哪些？', { dateFrom: '2027-01-04', dateTo: '2027-01-10' }],
+    ['历史拍卖会', { status: 'ended' }],
+    ['已结束的拍卖会', { status: 'ended' }],
+    ['有哪些正在进行的拍卖会？', { status: 'ongoing' }],
+    ['即将开始的拍卖会', { status: 'upcoming' }],
+  ] as const)('respects the explicit window or status in %s', async (question, filters) => {
+    const f = fixture();
+    const [task] = await direct(question);
+    await f.engine.executeTask(task!, [], { signal });
+    expect(f.events.mock.calls[0]?.[0]).toEqual({ page: 1, pageSize: 5, ...filters });
+  });
+  it('keeps named and explicitly dated lookups available for historical events', async () => {
+    const f = fixture();
+    const dated = {
+      ...empty,
+      intent: 'events' as const,
+      dateFrom: '2026-11-19',
+      dateTo: '2026-11-23',
+    };
+    const tasks = await planFormTasks(
+      propose([{ ...a, arguments: dated, visibility: 'user' }]),
+      { ...input, input: '11 月 19 日到 23 日有哪些拍卖会？' },
+      signal,
+      5,
+      'generated',
+    );
+    await f.engine.executeTask(tasks[0]!, [], { signal });
+    expect(f.events.mock.calls[0]?.[0]).toEqual({
+      page: 1,
+      pageSize: 5,
+      dateFrom: dated.dateFrom,
+      dateTo: dated.dateTo,
+    });
+    await f.query({ ...empty, intent: 'events', eventQuery: args.eventQuery });
+    expect(f.events.mock.calls[1]?.[0]).toEqual({ q: args.eventQuery, page: 1, pageSize: 5 });
+  });
+  it('shows status and time without raw local links or redundant pagination', async () => {
+    const f = fixture();
+    const [task] = await direct('北京最近有哪些拍卖会？');
+    f.events.mockResolvedValueOnce({
+      data: [
+        {
+          ...parent,
+          isDemo: true,
+          title: '嘉德秋季雅集 · 演示拍卖会',
+          venue: '演示艺术中心',
+          status: 'ongoing',
+        },
+        { ...parent, isDemo: true, id: 'demo-next', status: 'upcoming' },
+      ],
+      total: 2,
+      isDemo: true,
+    });
+    const result = await f.engine.executeTask(task!, [], { signal });
+    expect(f.events.mock.calls[0]?.[0]).toEqual({
+      page: 1,
+      pageSize: 5,
+      city: '北京',
+      activeOnly: true,
+    });
+    expect(result.answer).toContain('北京时间');
+    expect(result.answer).toContain('进行中');
+    expect(result.answer).toContain('即将开始');
+    expect(result.answer).toContain('嘉德秋季雅集 · 进行中');
+    expect(result.answer).not.toMatch(/演示|示例|第 1\/1 页|\/events\//u);
+    expect(result).toMatchObject({
+      data: { events: [{ title: '嘉德秋季雅集 · 演示拍卖会' }, { title: parent.title }] },
+    });
+    f.events.mockResolvedValueOnce({ data: [], total: 6, isDemo: true });
+    const missing = await f.query({ ...empty, intent: 'events', page: 3 });
+    expect(f.events.mock.calls[1]?.[0]).toEqual({ page: 3, pageSize: 5, activeOnly: true });
+    expect(missing.answer).toContain('第 3 页没有结果');
+  });
+});
+
 describe('auction graph', () => {
   it('keeps event, category and Beijing date constraints on every page and reports out-of-range pages', async () => {
     const f = fixture();
@@ -121,6 +252,7 @@ describe('auction graph', () => {
     const second = await f.query({ ...filters, page: 2 });
     const past = await f.query({ ...filters, page: 3 });
     expect(first.answer).toContain('共 7 个匹配专场，第 1/2 页');
+    expect(first.answer).not.toContain('/sessions/');
     expect(second.answer).toContain('第 6 至 7 个');
     expect(past.answer).toContain('第 3 页没有结果');
     expect(second).toMatchObject({
@@ -155,6 +287,8 @@ describe('auction graph', () => {
     });
     expect(answer.answer).toContain(event.address);
     expect(answer.answer).toContain(hit.hall);
+    expect(answer.answer).not.toContain('/sessions/');
+    expect(f.events.mock.calls[0]?.[0]).not.toHaveProperty('activeOnly');
     expect(f.reserve.mock.calls).toEqual([['tool'], ['tool'], ['tool']]);
     expect(f.generate).not.toHaveBeenCalled();
   });

@@ -1,6 +1,6 @@
 # 嘉德智能客服 Agent · 代码导读
 
-仓库使用 pnpm workspace。`apps` 包含 API、资料处理服务和官网客服组件，`packages` 放跨应用契约及执行机制。`examples` 和 `knowledge` 分别提供合成拍品和规则，`evals/cases` 放可执行的评测定义。
+仓库使用 pnpm workspace。`apps` 包含 API、资料处理服务和官网客服组件，`packages` 放跨应用契约及执行机制。`examples` 和 `knowledge` 分别提供合成拍品及参拍指南、演示规则，`evals/cases` 放可执行的评测定义。
 
 ## 从一个问题进入代码
 

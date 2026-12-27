@@ -16,7 +16,7 @@ import { AgentError, checkAbort } from './errors.js';
 import { domainAnswerSchema, sessionBindingSchema, taskIdSchema } from './protocol.js';
 
 export const auctionFilterInstructions =
-  '从用户原意提取拍场筛选条件。category 只表示整个目录大类，subject 表示更具体的题材。例如“瓷器”填 subject=瓷器、category=null，“明清御瓷”选更具体的 subject=御瓷；只有要看整个“瓷器与工艺品”大类才填 category=porcelain。“北京的书画拍场”填 city=北京、category=painting。不可将细分需求放宽到上级大类。未收录的细分主题保留用户具体词作为 q 检索，不清楚时澄清。明确要求名称或关键词时保留 q，其他筛选词不要重复填 q。dateFrom/dateTo 按开场日期；截至某日已结束填 status=ended、endedBy=该日，含当日，不因此填 dateTo。日期用 YYYY-MM-DD。单纯推荐可带城市、品类和题材；有日期、状态或 q 时使用列表查询。';
+  '从用户原意提取拍场筛选条件。category 只表示整个目录大类，subject 表示更具体的题材。例如“瓷器”填 subject=瓷器、category=null，“明清御瓷”选更具体的 subject=御瓷；只有要看整个“瓷器与工艺品”大类才填 category=porcelain。“北京的书画拍场”填 city=北京、category=painting。不可将细分需求放宽到上级大类。未收录的细分主题保留用户具体词作为 q 检索，不清楚时澄清。明确要求名称或关键词时保留 q，其他筛选词不要重复填 q。专场的 dateFrom/dateTo 按开场日期，拍卖会按与日期范围有交集的日程；截至某日已结束填 status=ended、endedBy=该日，含当日，不因此填 dateTo。日期用 YYYY-MM-DD。单纯推荐可带城市、品类和题材；有日期、状态或 q 时使用列表查询。';
 
 const modelTaskSchema = z
   .object({
@@ -110,6 +110,10 @@ function scopesFor(task: FormTask, byId: Map<string, FormTask>) {
 }
 // The model may suggest hiding a locating step. Conditions and permissions
 // are compiled by the host, never nominated by a model-provided predicate.
+export function isConsultationStart(text: string) {
+  return /^(?:我想|我要|请帮我)?预约咨询[。！!]?$/u.test(text.trim());
+}
+
 export function consultationIntent(input: string): 'missing_evidence' | 'explicit' | 'none' {
   const text = redactContacts(input).replace(/\s/g, '');
   const gap =
@@ -271,13 +275,7 @@ export function validateTaskOrder<T extends FormTask>(
       if (
         task.type === 'auction' &&
         args.intent === 'events' &&
-        (args.category ||
-          args.subject ||
-          args.dateFrom ||
-          args.dateTo ||
-          args.endedBy ||
-          args.recommend ||
-          (args.q && args.eventQuery))
+        (args.category || args.subject || args.recommend || (args.q && args.eventQuery))
       )
         throw new AgentError('INVALID_PLAN', '拍卖会查询不能忽略专场限制。');
       if (task.type === 'auction' && args.intent === 'session_detail' && args.recommend)
@@ -374,6 +372,64 @@ const emptyFilters = {
   dateTo: null,
   recommend: false,
 };
+function scheduleDates(period: string | undefined, now: Date) {
+  const local = new Date(now.getTime() + 8 * 3_600_000);
+  const monday = -((local.getUTCDay() + 6) % 7);
+  const ranges: Record<string, [number, number]> = {
+    昨天: [-1, -1],
+    今天: [0, 0],
+    明天: [1, 1],
+    后天: [2, 2],
+    本周: [monday, monday + 6],
+    这周: [monday, monday + 6],
+    下周: [monday + 7, monday + 13],
+  };
+  const range = period && ranges[period];
+  if (!range) return {};
+  const day = (offset: number) =>
+    new Date(local.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+  return { dateFrom: day(range[0]), dateTo: day(range[1]) };
+}
+
+// Only self-contained schedule questions can skip planning. Named sales,
+// catalogue searches, policy questions and compound requests keep their scope.
+function scheduleTask(question: string, now: Date): FormTask | undefined {
+  const text = question
+    .replace(/\s+/gu, '')
+    .replace(/[。？！?!]$/u, '')
+    .replace(
+      /^(?:请问|请|麻烦|我想|想)?(?:帮我|给我)?(?:查一下|查询|看看|看一下|查看|列出|查|看)?(?:中国嘉德|嘉德)?/u,
+      '',
+    );
+  const match =
+    /^(北京|上海|香港)?(最近|近期|接下来|当前|目前|现在|昨天|今天|明天|后天|本周|这周|下周)?(北京|上海|香港)?的?(?:都有哪些|有哪些|有什么|有啥|有没有|有)?(正在进行中?|进行中|即将开始|即将开拍|即将举办|即将举行|已结束|已经结束|历史|以往|过去)?的?(?:拍卖会(?:的?日程|列表|安排)?|拍卖日程|拍卖安排|拍卖时间表)(?:有哪些|有什么|是什么|怎么安排|吗|呢)?$/u.exec(
+      text,
+    );
+  if (!match || (match[1] && match[3])) return;
+  const [, firstCity, period, secondCity, state] = match;
+  const status = !state
+    ? null
+    : state.includes('进行')
+      ? 'ongoing'
+      : state.startsWith('即将')
+        ? 'upcoming'
+        : 'ended';
+  return {
+    taskId: 'schedule',
+    schemaVersion: 2,
+    type: 'auction',
+    question,
+    dependsOn: [],
+    arguments: {
+      ...emptyFilters,
+      intent: 'events',
+      city: firstCity ?? secondCity ?? null,
+      status,
+      ...scheduleDates(period, now),
+    },
+  };
+}
+
 async function shortCatalogue(
   model: StructuredModel,
   input: string,
@@ -523,13 +579,34 @@ async function supervise<T extends FormTask>(
 ): Promise<T[]> {
   const continuation = continuationPlan(input.input, input.reference, maximum);
   if (continuation) return parse({ tasks: continuation }, maximum, order);
+  if (standard && isConsultationStart(input.input)) {
+    return parse(
+      {
+        tasks: [
+          {
+            taskId: 'booking',
+            schemaVersion: 2,
+            type: 'consultation',
+            question: input.input,
+            dependsOn: [],
+            arguments: emptyFilters,
+          },
+        ],
+      },
+      maximum,
+      order,
+    );
+  }
+  const schedule = scheduleTask(input.input, now);
+  if (schedule) return parse({ tasks: [schedule] }, maximum, order);
   if (order === 'generated') {
     const short = await shortCatalogue(model, redactContacts(input.input), signal, maximum);
     if (short) return parse({ tasks: short }, maximum, order);
   }
   const system =
     sharedInstructions +
-    '拍卖厅、展厅、地址、场地和预展属于专场详情，仅用一个可见的 auction 任务查询，不要另拆为规则问题。查拍卖会列表用 intent=events；询问单一专场的时间、场地、地址、预展或明细用 session_detail；查询多场用 sessions。eventQuery 只放所属拍卖会关键词，q 只放其余名称关键词。taskId 用 t1、t2 等。只问某个具名专场的条款时生成两项：t1 为 auction，intent=session_detail，q 填专场名称，visibility=internal；t2 为 knowledge，dependsOn=["t1"]，visibility=user。非定位任务均为 user。每项都填写 arguments，非拍场任务使用空参数和 recommend=false。若用户明示查不到规定才预约，consultation 必须直接依赖对应的 knowledge。否定、只咨询流程而没有办理意愿或不支持的预约条件不得创建预约。' +
+    '询问拍卖日程、拍卖会列表用 auction，intent=events。未指定日期或只说“最近、近期、接下来”时，日期和状态均填 null，由目录查询进行中和所有将来的拍卖会，不猜测天数，不把日程或时间词填入名称。明确限定进行中、即将开始、已结束或历史时分别选 ongoing、upcoming、ended；明确限定日期时填 dateFrom 和 dateTo。' +
+    '拍卖厅、展厅、地址、场地和预展属于专场详情，仅用一个可见的 auction 任务查询，不要另拆为规则问题。询问单一专场的时间、场地、地址、预展或明细用 session_detail；查询多场用 sessions。eventQuery 只放所属拍卖会关键词，q 只放其余名称关键词。taskId 用 t1、t2 等。只问某个具名专场的条款时生成两项：t1 为 auction，intent=session_detail，q 填专场名称，visibility=internal；t2 为 knowledge，dependsOn=["t1"]，visibility=user。非定位任务均为 user。每项都填写 arguments，非拍场任务使用空参数和 recommend=false。若用户明示查不到规定才预约，consultation 必须直接依赖对应的 knowledge。否定、只咨询流程而没有办理意愿或不支持的预约条件不得创建预约。' +
     (standard
       ? '明确说想预约咨询并请协助填表时，用一个consultation任务引导填写，不添加流程问答。此任务只开草稿，不等于提交。用户明确要求预约参拍咨询用consultation（最多一项），已结束拍场可预约拍后咨询。不能用文字自动确认或恢复旧表单。表单节点收集字段、同意及确认。'
       : '本轮只读，表单或预约操作使用clarify。') +

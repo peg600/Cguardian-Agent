@@ -53,6 +53,167 @@
       "scope": {
         "kind": "general"
       }
+    },
+    {
+      "title": "首次参拍与现场登记",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-registration",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "预展与查验拍品",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-preview",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "办理电话委托",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-phone",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "phone"
+      }
+    },
+    {
+      "title": "同步拍卖如何申请网络号牌",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=syncBidAuctionGuide",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-simulcast",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "参加网络拍卖（E-BIDDING）",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineAuctionGuide",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-online",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "online"
+      }
+    },
+    {
+      "title": "网络拍卖预先出价",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineAuctionGuide",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-online-bid",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "online"
+      }
+    },
+    {
+      "title": "保税拍品提货",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=bondedItemsBidNeedKnow",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-bonded",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "内地业务开票说明",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=InvoiceDescription",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-invoice",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "嘉德 BLUE 即刻拍参与方式",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=instantBidGuide",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-instant",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "instant"
+      }
+    },
+    {
+      "title": "买家文件下载",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=fileDownload",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-forms",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "藏品送拍与预约看件",
+      "url": "https://www.cguardian.com/help-center/seller-guide?tabIndex=0",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-consign",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "role": "seller"
+      }
+    },
+    {
+      "title": "核实征集渠道",
+      "url": "https://www.cguardian.com/help-center/seller-guide?tabIndex=1",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-collection",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
     }
   ]
 }

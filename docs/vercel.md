@@ -1,6 +1,6 @@
 # 嘉德智能客服 · Vercel 与 Neon 部署
 
-此配置用于合成样本演示。页面与接口同源。访客不需要模型账号。请勿输入真实姓名、联系方式或交易信息。预约可使用“测试访客”和 `guest@example.com`。服务端会拒绝识别到的其他邮箱和电话，不能保证检出所有个人信息。页面关闭会断开事件流，数据库中的会话、检查点和测试回执仍会保留。演示结束后可停用该部署，并按保留策略清理专用数据库。
+此配置使用演示场次、合成拍品及嘉德公开指南摘编。页面与接口同源。访客不需要模型账号。请勿输入真实姓名、联系方式或交易信息。预约可使用“测试访客”和 `guest@example.com`。服务端会拒绝识别到的其他邮箱和电话，不能保证检出所有个人信息。页面关闭会断开事件流，数据库中的会话、检查点和测试回执仍会保留。演示结束后可停用该部署，并按保留策略清理专用数据库。
 
 ## 1. 准备专用数据库
 
@@ -34,7 +34,9 @@ pnpm demo:setup
 
 尚未配置 OpenAI 时，可以先运行 `pnpm demo:setup --catalogue-only` 建表并导入目录。此时能验证拍卖会、专场和访客会话的读写，缺少向量的资料会计入 `pendingEmbeddings`，就绪检查返回 503。补充 `OPENAI_API_KEY` 后运行 `pnpm demo:setup`，确认 `pendingEmbeddings` 为 0。分别在两个终端执行 `pnpm demo:api` 和 `pnpm demo:web`，本机直接检查 `http://127.0.0.1:3001/health/ready`。
 
-[初始化命令](../apps/api/src/cloud/init.ts) 只使用直连地址和 OpenAI 密钥。它执行业务迁移、创建 LangGraph 检查点表、安装 pgvector，核对[已审核来源](../knowledge/sources.example.json)与[资料快照](../knowledge/reference.json)，批量生成向量并在事务内更新演示目录和索引。首次导入 4 个拍卖会、17 个专场、8 个条款片段和 5 件拍品。首次会产生 Embedding 用量。重跑会滚动更新演示档期，复用内容和模型配置相同的向量。已有非演示 app schema 时会中止。
+[初始化命令](../apps/api/src/cloud/init.ts) 只使用直连地址和 OpenAI 密钥。它执行业务迁移、创建 LangGraph 检查点表、安装 pgvector，核对[已审核来源](../knowledge/sources.example.json)与[资料快照](../knowledge/reference.json)，批量生成向量并在事务内更新演示目录和索引。首次导入 4 个拍卖会、17 个专场、20 个知识片段和 5 件拍品。首次会产生 Embedding 用量。重跑会滚动更新演示档期，复用内容和模型配置相同的向量。已有非演示 app schema 时会中止。
+
+只更新指南时，在已初始化的演示库执行 `pnpm demo:setup --guides-only`。该命令先校验资料并准备缺失的向量，再在事务内替换 `guardian_demo.search` 中的指南分区，保留原有拍卖日期、专场、拍品和会话。请勿把自有资料混放到这个分区。12 份嘉德指南摘编来自 2026 年 12 月 6 日的资料快照，当前复核期限设为 2027 年 12 月 6 日。到期后检索和直接问答均停用对应资料，重新导入时也会跳过。
 
 数据库初始化独立于 Vercel 构建。首次升级到双模型版本需运行一次 `pnpm demo:setup` 创建用量表，已有向量按内容复用，费用记录保留。更换数据库需重新执行。日常重新部署无需重新入库。不要把初始化命令配置为每次请求的启动钩子。
 
@@ -56,7 +58,7 @@ pnpm demo:setup
 - 默认每个活跃函数实例最多 3 个独立领取任务的 Worker，可用 `WORKER_CONCURRENCY` 调至 1 至 6。请求入队后通过 `waitUntil` 在本次调用时限内消费，PostgreSQL 租约协调跨实例并发。会话 SSE 在连接期轮询已提交事件，空闲约 12 秒后释放。函数中断时，下一次有效入队或活跃会话读取可以再次唤醒调度。没有持续运行的后台进程，也没有无人访问时定时恢复的保证。
 - `DEMO_DAILY_LIMIT` 默认为 100，按 UTC 日累计 GPT 和向量请求，包括重试、建库与评测。一次提问可消耗多次请求。对外分享前检查访问保护与 API 用量。
 - 403 先核对浏览器来源与 `WEB_ORIGIN`。持续 503 检查两个连接串是否匹配、迁移和向量是否已初始化。能查目录但不能回答时检查 OpenAI 权限、可用额度与当天请求数。排障只记录操作名、状态和耗时，不复制连接串或访客原文。
-- 云端演示读取固定合成资料，复用原来的多 Agent 图、表单确认和版本检查。RAGFlow、Elasticsearch、本地推理服务和 OCR 发布流水线保留在独立开发路径。这里没有接通真实预约、支付或客户系统。
+- 云端演示中的专场金额仅适用于该演示专场。通用参拍指南可展开查看来源，实际办理请核对最新公告。演示复用多 Agent 图、表单确认和版本检查。RAGFlow、Elasticsearch、本地推理服务和 OCR 发布流水线保留在独立开发路径。这里没有接通真实预约、支付或客户系统。
 
 配置参考 [Neon 连接池](https://neon.com/docs/connect/connection-pooling)、[Vercel Functions](https://vercel.com/docs/functions/functions-api-reference/vercel-functions-package) 和 [OpenAI 向量接口](https://developers.openai.com/api/docs/guides/embeddings)。
 

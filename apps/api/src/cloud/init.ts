@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { loadDemoEnv } from './env.js';
 import { createEmbedder } from './embeddings.js';
-import { setupDemo } from './setup.js';
+import { setupDemo, refreshGuides } from './setup.js';
 import { sameDemoDatabase } from './guard.js';
 
 loadDemoEnv();
@@ -19,8 +19,12 @@ if (
 const pool = new Pool({ connectionString, max: 3, connectionTimeoutMillis: 10000 });
 try {
   const catalogueOnly = process.argv.includes('--catalogue-only');
-  const counts = await setupDemo(pool, catalogueOnly ? null : createEmbedder(process.env, pool));
-  console.info('Demo catalogue ready', counts);
+  const guidesOnly = process.argv.includes('--guides-only');
+  if (catalogueOnly && guidesOnly) throw Error('Incompatible setup modes');
+  const counts = guidesOnly
+    ? await refreshGuides(pool, createEmbedder(process.env, pool))
+    : await setupDemo(pool, catalogueOnly ? null : createEmbedder(process.env, pool));
+  console.info(guidesOnly ? 'Demo guides ready' : 'Demo catalogue ready', counts);
 } catch (error) {
   const code = error instanceof Error && 'code' in error ? String(error.code) : '';
   console.error(

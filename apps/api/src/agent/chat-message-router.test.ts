@@ -1,6 +1,8 @@
 import { exampleNumber, samplePhone, wideNumber } from './sample-contact.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { StructuredModel } from '../adapters/deepseek.js';
+import { fixtureAuctions } from '../demo/memory.js';
+import { createDemoCatalogue } from '../db/seeds/catalog.js';
 import { buildApp } from '../app.js';
 import type {
   ChatDraftContext,
@@ -19,9 +21,21 @@ const emptyFields = { name: null, contact: null, auctionSessionId: null, questio
 const question = '这周末有什么拍卖会？';
 const signal = new AbortController().signal;
 
-function setup(response: unknown) {
+const { sessions } = createDemoCatalogue(new Date('2026-12-25'));
+const session = {
+  ...sessions.find((item) => item.id === 'demo-session-autumn-ink')!,
+  city: '北京',
+  venue: '展厅',
+  eventTitle: '秋拍',
+  status: 'upcoming' as const,
+};
+
+function setup(response: unknown, catalogue = [session]) {
   const generate = vi.fn<StructuredModel['generate']>().mockResolvedValue(response);
-  return { generate, route: createChatMessageRouter({ generate } as StructuredModel) };
+  return {
+    generate,
+    route: createChatMessageRouter({ generate } as StructuredModel, fixtureAuctions(catalogue)),
+  };
 }
 
 describe('routing a chat message while a consultation is waiting', () => {
@@ -47,6 +61,103 @@ describe('routing a chat message while a consultation is waiting', () => {
       { text, missing: draft.missing },
       expect.any(AbortSignal),
     );
+  });
+
+  it('resolves an explicitly selected title and preserves other supplied details and a separate question', async () => {
+    const { route, generate } = setup({
+      intent: 'mixed',
+      fields: { auctionSessionName: '墨韵清赏', name: '王女士', question: '委托竞拍' },
+      question,
+    });
+    await expect(
+      route(
+        '我选墨韵清赏，我是王女士，想咨询委托竞拍。' + question,
+        { ...draft, missing: ['name', 'contact', 'auctionSessionId', 'question', 'consent'] },
+        signal,
+      ),
+    ).resolves.toEqual({
+      kind: 'resume',
+      runId: draft.runId,
+      interruptId: draft.interruptId,
+      expectedVersion: draft.expectedVersion,
+      fields: { auctionSessionId: session.id, name: '王女士', question: '委托竞拍' },
+      question,
+    });
+    expect(generate.mock.calls[0]?.[3]).toMatchObject({
+      missing: ['auctionSessionId', 'question', 'name', 'contact', 'consent'],
+    });
+  });
+
+  it('keeps a unique selection when the separate consultation topic contains alternatives', async () => {
+    const fields = { auctionSessionName: '墨韵清赏', question: '保证金是线上还是现场交' };
+    const { route } = setup({ intent: 'update', fields, question: null });
+    const choice = await route(
+      '我选墨韵清赏，想咨询保证金是线上还是现场交',
+      { ...draft, missing: ['auctionSessionId', 'question'] },
+      signal,
+    );
+    expect(choice.kind === 'resume' && choice.fields).toEqual({
+      auctionSessionId: session.id,
+      question: fields.question,
+    });
+  });
+
+  it('keeps an explicit name when the missing session is ambiguous', async () => {
+    const { route } = setup(
+      {
+        intent: 'update',
+        fields: { auctionSessionName: '墨韵清赏', name: '王女士' },
+        question: null,
+      },
+      [session, { ...session, id: 'demo-duplicate' }],
+    );
+    const choice = await route(
+      '我是王女士，我选墨韵清赏',
+      { ...draft, missing: ['auctionSessionId', 'name'] },
+      signal,
+    );
+    expect(choice.kind === 'resume' && choice.fields).toEqual({ name: '王女士' });
+  });
+
+  it.each(['墨韵清赏', '墨韵清赏专场', session.title])(
+    'accepts a unique title "%s" without a catalogue ID',
+    async (name) => {
+      const { route } = setup({
+        intent: 'update',
+        fields: { auctionSessionName: name },
+        question: null,
+      });
+      await expect(route('专场改为' + name, draft, signal)).resolves.toMatchObject({
+        kind: 'resume',
+        fields: { auctionSessionId: session.id },
+      });
+    },
+  );
+
+  it.each([
+    ['换成墨韵清赏', [session, { ...session, id: 'demo-duplicate' }]],
+    ['我不选墨韵清赏', [session]],
+    ['我选墨韵清赏或者玉色流光', [session]],
+    ['我选玉色流光', [session]],
+    ['我选墨韵清赏', []],
+  ] as const)('never guesses an ambiguous or unstated choice in "%s"', async (text, list) => {
+    const { route } = setup(
+      { intent: 'update', fields: { auctionSessionName: '墨韵清赏' }, question: null },
+      [...list],
+    );
+    await expect(route(text, draft, signal)).resolves.toMatchObject({ kind: 'clarify' });
+  });
+
+  it('accepts the demo mailbox directly without granting contact consent', async () => {
+    const { route, generate } = setup(null);
+    await expect(route('guest@example.com', draft, signal)).resolves.toEqual({
+      kind: 'resume',
+      runId: draft.runId,
+      expectedVersion: draft.expectedVersion,
+      interruptId: draft.interruptId,
+      fields: { contact: 'guest@example.com' },
+    });
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it('routes an independent question without updating the waiting draft', async () => {

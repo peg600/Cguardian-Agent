@@ -259,10 +259,45 @@ describe('agent-v2 form interrupts with real LangGraph MemorySaver', () => {
   it('preserves an existing native interruption after process recovery without resuming blindly', async () => {
     const f = fixture();
     const first = waiting(await f.execute());
-    expect(first.waiting.prompt).toContain('称呼');
+    expect(first.waiting.prompt).toContain('您想咨询哪个专场');
+    expect(first.waiting.prompt).not.toMatch(/联系同意|称呼|邮箱|确认提交/u);
     expect(waiting(await f.execute())).toEqual(first);
     expect(f.forms.ensure).toHaveBeenCalledOnce();
     expect(f.forms.submit).not.toHaveBeenCalled();
+  });
+  it('asks for one missing detail at a time and skips fields already given together', async () => {
+    const f = fixture();
+    const first = waiting(await f.execute());
+    const topic = waiting(
+      await f.execute(f.update(first, { auctionSessionId: fields.auctionSessionId })),
+    );
+    expect(topic.waiting.prompt).toContain('您想咨询什么问题');
+    expect(topic.waiting.prompt).not.toMatch(/称呼|邮箱|同意联系|确认提交/u);
+    const contact = waiting(
+      await f.execute(f.update(topic, { name: '王女士', question: '委托竞拍' })),
+    );
+    expect(contact.waiting.prompt).toContain('guest@example.com');
+    expect(contact.waiting.prompt).not.toMatch(/怎么称呼|同意联系|确认提交/u);
+    const review = waiting(await f.execute(f.update(contact, { contact: 'guest@example.com' })));
+    expect(review.waiting.prompt).toContain('先同意联系');
+    expect(f.forms.submit).not.toHaveBeenCalled();
+    const correction = waiting(await f.execute(f.update(review, { name: '李女士' })));
+    expect(f.getDraft().fields).toMatchObject({
+      name: '李女士',
+      question: '委托竞拍',
+      consent: null,
+    });
+    expect(correction.waiting.draftVersion).toBeGreaterThan(review.waiting.draftVersion);
+    await expect(f.execute(f.confirm(review))).rejects.toMatchObject({ code: 'INVALID_RESUME' });
+    expect(f.forms.submit).not.toHaveBeenCalled();
+  });
+  it('does not treat an appointment request as a consultation topic', async () => {
+    const f = fixture();
+    vi.mocked(f.model.generate).mockImplementation(async (name, schema) =>
+      schema.parse(name === 'customer_plan_v2' ? { tasks: [task] } : { question: '预约咨询' }),
+    );
+    waiting(await f.execute());
+    expect(f.forms.ensure).toHaveBeenCalledWith({});
   });
   it('collects more than three turns, then requires a separate explicit confirmation', async () => {
     const f = fixture();
@@ -336,7 +371,8 @@ describe('agent-v2 form interrupts with real LangGraph MemorySaver', () => {
       text: '确认提交，我同意',
     };
     const second = waiting(await f.execute(request));
-    expect(second.waiting.prompt).toContain('联系同意');
+    expect(second.waiting.prompt).toContain('您想咨询哪个专场');
+    expect(second.waiting.prompt).not.toContain('确认提交');
     expect(f.getDraft().fields.consent).toBeNull();
     expect(f.forms.submit).not.toHaveBeenCalled();
   });

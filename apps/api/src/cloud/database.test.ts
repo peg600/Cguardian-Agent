@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { setupDemo } from './setup.js';
+import { refreshGuides, setupDemo } from './setup.js';
 import { createSearch } from './search.js';
 import { buildCloudApp } from './app.js';
 import { reserveInference, dollars } from './budget.js';
@@ -88,7 +88,7 @@ it.skipIf(!connectionString)(
       const first = await setupDemo(pool, async (batch) => batch.map(vector));
       expect(first.embedded).toBe(staged.pendingEmbeddings);
       expect(first.pendingEmbeddings).toBe(0);
-      expect(first.indexed).toBe(13);
+      expect(first.indexed).toBe(25);
       expect(
         (
           await setupDemo(pool, async () => {
@@ -96,6 +96,18 @@ it.skipIf(!connectionString)(
           })
         ).embedded,
       ).toBe(0);
+      const catalogue = async () =>
+        (await pool.query('SELECT id,starts_at,ends_at FROM app.auction_events ORDER BY id')).rows;
+      const before = await catalogue();
+      const refreshed = await refreshGuides(
+        pool,
+        async () => {
+          throw Error('Unexpected re-embedding');
+        },
+        new Date('2027-01-10T00:00:00Z'),
+      );
+      expect(refreshed).toEqual({ indexed: 20, embedded: 0, pendingEmbeddings: 0 });
+      expect(await catalogue()).toEqual(before);
       const search = createSearch(pool, async (batch) => batch.map(vector));
       const ink = {
         kind: 'session' as const,
@@ -113,6 +125,18 @@ it.skipIf(!connectionString)(
         throw Error('Embedding timeout');
       });
       expect(await offline.retriever.retrieve('代领', signal)).toHaveLength(3);
+      const faq = await offline.findReviewedFaq(' 第一次参拍需要准备哪些材料？ ', signal);
+      expect(faq?.answer).toContain('本人有效身份证件');
+      expect(faq?.source.url).toContain('www.cguardian.com/help-center/');
+      expect(faq?.source.excerpt).toBe(faq?.answer);
+      expect(
+        await offline.findReviewedFaq('第一次参拍需要准备哪些材料？下周有拍卖吗？', signal),
+      ).toBeNull();
+      expect(
+        (await offline.retriever.retrieve('首次登记', signal)).some(
+          (r) => r.documentId === 'guardian-registration',
+        ),
+      ).toBe(true);
       const located = await search.lots.locate({ itemCode: 8101 }, signal);
       if (located.outcome !== 'selected') throw Error('Lot missing');
       const ref = { lotId: located.lot.lotId, recordVersion: located.lot.recordVersion };
@@ -144,6 +168,8 @@ it.skipIf(!connectionString)(
       const post = (url: string, payload: Record<string, string>) =>
         app.inject({ method: 'POST', url, headers, payload });
       for (const [content, expected] of [
+        ['最近有哪些拍卖会？', '拍卖日程'],
+        ['第一次参拍需要准备哪些材料？', '本人有效身份证件'],
         ['墨韵清赏专场在哪个厅？保证金是多少？', '2300'],
         ['《溪山小景》画了几尾鱼？', '游鱼四尾'],
         ['委托他人代领拍品需要哪些材料？', '提货授权书'],
@@ -166,11 +192,28 @@ it.skipIf(!connectionString)(
         expect(stream.body).toContain('run.completed');
         const history = await app.inject({ url: path + '/messages', headers });
         expect(history.body).toContain(expected);
+        if (content === '最近有哪些拍卖会？') {
+          expect(history.body).not.toContain('演示历史拍卖会');
+          expect(history.body).not.toContain('/events/');
+          expect(operations).toEqual([]);
+        }
+        if (content === '第一次参拍需要准备哪些材料？') {
+          expect(history.body).toContain('offlineAuctionGuide');
+          expect(operations).toEqual([]);
+        }
         const duplicate = await post(path + '/messages', input);
         expect(duplicate.json().duplicate).toBe(true);
         expect(duplicate.json().runId).toBe(runId);
       }
       expect(operations).toEqual(expect.arrayContaining(['embedding', 'knowledge_ranking']));
+      const expire = await refreshGuides(
+        pool,
+        async (batch) => batch.map(vector),
+        new Date('2027-12-06T00:00:00+08:00'),
+      );
+      expect(expire.indexed).toBe(8);
+      expect(await offline.findReviewedFaq('第一次参拍需要准备哪些材料？', signal)).toBeNull();
+      await refreshGuides(pool, async (batch) => batch.map(vector));
       const unsettled = await pool.query(
         'SELECT count(*) AS n FROM guardian_demo.inference_usage WHERE cost_nanos IS NULL',
       );

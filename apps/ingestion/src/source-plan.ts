@@ -15,6 +15,7 @@ const snapshotSchema = z.strictObject({
         url: z.url({ protocol: /^https?$/ }),
         kind: z.enum(['guide', 'schedule']),
         chunks: z.array(z.string().regex(/\S/)).min(1),
+        questions: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
       }),
     )
     .min(1)

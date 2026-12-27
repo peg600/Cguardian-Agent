@@ -137,16 +137,46 @@ test('预约等待补充时独立插问，回答和原草稿同时保留', async
   const dialog = await open(page);
   await send(page, api, '请帮我预约咨询');
   api.waitForAppointment();
-  await expect(dialog).toContainText('访客甲');
+  await expect(dialog.getByText('从目录选择专场')).toBeVisible();
+  await expect(dialog.getByRole('combobox')).toHaveCount(0);
+  await expect(dialog.getByRole('heading', { name: '请核对预约信息' })).toHaveCount(0);
+  await expect(dialog).not.toContainText('访客甲');
+  await expect(dialog.getByRole('button', { name: '确认提交' })).toHaveCount(0);
   await send(page, api, '可以委托代领吗？');
   api.finishSideQuestion();
   await dialog.getByText('提货说明', { exact: true }).click();
   await expect(dialog.getByText('委托他人代领需提供签署的提货授权书。')).toBeVisible();
   await expect(dialog.getByText('请携带提货授权书。', { exact: true })).toHaveCount(1);
-  await expect(dialog).toContainText('核对竞买保证金');
+  await expect(dialog.getByText('从目录选择专场')).toBeVisible();
+  await expect(dialog.getByRole('textbox')).toHaveAttribute(
+    'placeholder',
+    '输入专场名称，或继续提问…',
+  );
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   expect(api.conversations).toHaveLength(1);
 });
+
+for (const stage of ['review', 'ready'] as const) {
+  test('信息齐全后可核对并回到对话修改，仅同意联系后可提交 ' + stage, async ({ page, api }) => {
+    const dialog = await open(page);
+    await send(page, api, '我想预约咨询');
+    api.waitForAppointment(stage);
+    await expect(dialog.getByRole('heading', { name: '请核对预约信息' })).toBeVisible();
+    await expect(dialog).toContainText('访客甲');
+    await expect(dialog).toContainText('核对竞买保证金');
+    await expect(dialog).toContainText('g***@example.com');
+    const submit = dialog.getByRole('button', { name: '确认提交' });
+    if (stage === 'review') {
+      await expect(dialog.getByRole('button', { name: '同意使用此联系方式联系我' })).toBeEnabled();
+      await expect(submit).toBeDisabled();
+    } else {
+      await expect(dialog.getByRole('button', { name: '撤回联系同意' })).toBeEnabled();
+      await expect(submit).toBeEnabled();
+    }
+    await dialog.getByRole('button', { name: '修改信息' }).click();
+    await expect(dialog.getByRole('textbox')).toBeFocused();
+  });
+}
 
 test('等待事件已处理时，重连可恢复首次读取失败的预约草稿，Esc 只收起取消确认', async ({
   page,
@@ -160,7 +190,7 @@ test('等待事件已处理时，重连可恢复首次读取失败的预约草�
   await send(page, api, '我想预约咨询');
   api.waitForAppointment();
   await dialog.getByRole('button', { name: '重新连接' }).click();
-  await expect(dialog).toContainText('访客甲');
+  await expect(dialog.getByText('从目录选择专场')).toBeVisible();
   const cancel = dialog.getByRole('button', { name: '取消这份草稿' });
   await cancel.click();
   await expect(dialog.getByRole('button', { name: '保留草稿' })).toBeFocused();

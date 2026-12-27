@@ -44,13 +44,13 @@ describe('source shadow migration', () => {
     }));
     const plan = planShadow({ sources: sources.reverse() }, corpus, now);
     expect(plan.report).toMatchObject({
-      sources: 4,
-      distinctUrls: 3,
-      chunks: 8,
-      unknownScope: 4,
+      sources: 16,
+      distinctUrls: 12,
+      chunks: 20,
+      unknownScope: 16,
     });
-    expect(new Set(plan.rows.map((r) => r.source_key)).size).toBe(4);
-    expect(plan.rows[0]?.source_ref).toBe(snapshotPath + '#/documents/3');
+    expect(new Set(plan.rows.map((r) => r.source_key)).size).toBe(16);
+    expect(plan.rows[0]?.source_ref).toBe(snapshotPath + '#/documents/15');
     expect(planShadow({ sources }, corpus, now)).toEqual(plan);
   });
 

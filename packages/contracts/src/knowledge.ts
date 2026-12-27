@@ -53,4 +53,4 @@ export const sourceManifestSchema = z
 export type SourceManifest = z.infer<typeof sourceManifestSchema>;
 
 // Reviewed fixture shared by the online reader and the release worker.
-export const referenceDigest = '4e8f9b53af2c3126b96460dc7290a81fc7652b57c8226eb2d5222cacd2dab6f6';
+export const referenceDigest = 'b30fd29db3ced088406a13e3d4a1c556044282d014a5896f586e44dd35c48cd7';

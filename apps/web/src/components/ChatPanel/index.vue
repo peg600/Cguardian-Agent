@@ -72,6 +72,15 @@ const {
   cancel: cancelForm,
   refresh: refreshForm,
 } = consultation
+const inputHint = computed(() => {
+  if (!formEditable.value || !formDraft.value) return '请输入您的问题…'
+  const { missing } = formDraft.value
+  if (missing.includes('auctionSessionId')) return '输入专场名称，或继续提问…'
+  if (missing.includes('question')) return '说说您想咨询的内容…'
+  if (missing.includes('name')) return '输入称呼或昵称…'
+  if (missing.includes('contact')) return '请输入 guest@example.com'
+  return '直接说明修改内容，如“称呼改为王女士”'
+})
 const writing = computed(
   () => expired.value || sending.value || formSubmitting.value || !!choosing.value || cancelling.value
 )
@@ -322,6 +331,7 @@ onBeforeUnmount(() => {
           :notice="formNotice"
           @update="resumeForm"
           @confirm="resumeForm"
+          @modify="editor?.focus()"
           @cancel="cancelForm"
           @refresh="refreshForm" />
         <p v-if="workflowError || (!formDraft && formError)" class="status" role="alert">
@@ -354,7 +364,7 @@ onBeforeUnmount(() => {
               aria-label="输入问题"
               :value="draft"
               :disabled="sending"
-              :placeholder="formEditable ? '补充预约信息或继续提问…' : '请输入您的问题…'"
+              :placeholder="inputHint"
               @input="onInput"
               @keydown.enter="enter" />
             <button class="send" type="submit" aria-label="发送" :disabled="!canSend || !draft.trim()">

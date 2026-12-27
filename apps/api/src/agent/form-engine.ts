@@ -22,10 +22,16 @@ import { AgentError, checkAbort } from './errors.js';
 import { recordOperation } from '../adapters/tracing.js';
 import { formValidationMessages } from '../repositories/form-validation.js';
 import { formTaskSchema, planFormTasks, type FormTask } from './form-planner.js';
-import { planTasks, conditionMet, consultationPermitted, type PlanOrder } from './planner.js';
+import {
+  planTasks,
+  conditionMet,
+  consultationPermitted,
+  isConsultationStart,
+  type PlanOrder,
+} from './planner.js';
 import { supervisorModel, onlineRuntime, runtimeFailure } from './online-runtime.js';
 import { executeReadTask, taskDependencies } from './read-task.js';
-import { extractFormFields } from '../tools/form-fields.js';
+import { extractFormFields, orderedMissing, resolveSessionName } from '../tools/form-fields.js';
 
 const State = Annotation.Root({
   input: Annotation<RunInput>(),
@@ -52,14 +58,24 @@ const interruptPayloadSchema = z.object({
 const labels: Record<string, string> = {
   name: '称呼',
   contact: '联系方式',
-  auctionSessionId: '感兴趣的拍场',
+  auctionSessionId: '专场',
   question: '咨询内容',
   consent: '联系同意',
 };
 function prompt(draft: FormDraft, hint: string) {
-  const ask = draft.missing.length
-    ? `请补充：${draft.missing.map((key) => labels[key]).join('、')}。联系同意请通过预约卡确认。`
-    : '信息已收集完整。请核对表单摘要，只有点击“确认提交”才会保存本地演示预约。';
+  const questions = {
+    auctionSessionId: '您想咨询哪个专场？直接告诉我名称，或从目录中选择。',
+    question: '您想咨询什么问题？比如保证金怎么缴、能否委托竞拍。',
+    name: '怎么称呼您？可以使用昵称。',
+    contact: '请回复演示邮箱 guest@example.com，无需提供真实联系方式。',
+  };
+  const [next] = orderedMissing(draft.missing);
+  const ask =
+    next && next !== 'consent'
+      ? questions[next]
+      : draft.fields.consent === true
+        ? '请核对预约信息，点击“确认提交”后会生成演示回执。'
+        : '请核对预约信息。如需修改，直接告诉我。确认无误后，请先同意联系，再点击“确认提交”。';
   return `${hint ? `${hint}\n` : ''}${ask}`;
 }
 function validationHint(error: unknown) {
@@ -208,36 +224,37 @@ export async function executeAgentGraph(
       if (!consultation)
         await emit({
           type: 'task.started',
-          message: '正在准备咨询表单。',
+          message: '正在准备预约。',
           taskId: task.taskId,
           taskType: task.type,
         });
       const dependencies = taskDependencies(task, consultation?.dependencies ?? state.results);
       if (!consultationPermitted(state.input.input, task) || !eligible(task, dependencies))
         throw new AgentError('INVALID_PLAN', '预约权限或前置结果无效。');
-      let fields: ConsultationPatch = {};
+      let extracted: Awaited<ReturnType<typeof extractFormFields>> = {};
       try {
-        fields = await extractFormFields(
-          supervisorModel(deps.model, options),
-          state.input.input,
-          {
-            task: task.question,
-            dependencies: dependencies.map(({ taskId, question, answer, sources }) => ({
-              taskId,
-              question,
-              answer,
-              sources,
-            })),
-          },
-          signal,
-        );
+        if (!isConsultationStart(state.input.input))
+          extracted = await extractFormFields(
+            supervisorModel(deps.model, options),
+            state.input.input,
+            {
+              task: task.question,
+              dependencies: dependencies.map(({ taskId, question, answer, sources }) => ({
+                taskId,
+                question,
+                answer,
+                sources,
+              })),
+            },
+            signal,
+          );
       } catch (error) {
         checkAbort(signal);
         if (!(error instanceof AgentError)) throw error;
       }
+      const { auctionSessionName, ...fields } = extracted;
       if (task.schemaVersion === 2) {
-        // Only an explicit ID or a uniquely resolved detail may prefill a sale.
-        // In particular a recommendation is not a choice by the visitor.
+        // A recommendation alone is not a choice by the visitor.
         const selected = dependencies.flatMap((d) =>
           'data' in d && d.data.kind === 'session_list' && d.data.mode === 'detail'
             ? d.data.sessions
@@ -269,6 +286,15 @@ export async function executeAgentGraph(
           )
             fields.auctionSessionId = only.sessionId;
         }
+      }
+      if (!task.runWhen && !fields.auctionSessionId && auctionSessionName) {
+        const id = await resolveSessionName(
+          deps.auctions,
+          state.input.input,
+          auctionSessionName,
+          signal,
+        );
+        if (id) fields.auctionSessionId = id;
       }
       const draft = await runtime().ensure(fields);
       checkAbort(signal);
@@ -321,16 +347,26 @@ export async function executeAgentGraph(
       let hint = '';
       if (resume.text) {
         try {
-          candidate = await extractFormFields(
+          const { auctionSessionName, ...fields } = await extractFormFields(
             supervisorModel(deps.model, options),
             resume.text,
-            { missing: state.draft?.missing },
+            { missing: state.draft && orderedMissing(state.draft.missing) },
             signal,
           );
+          candidate = fields;
+          if (!candidate.auctionSessionId && auctionSessionName) {
+            const id = await resolveSessionName(
+              deps.auctions,
+              resume.text,
+              auctionSessionName,
+              signal,
+            );
+            if (id) candidate.auctionSessionId = id;
+          }
         } catch (error) {
           checkAbort(signal);
           if (!(error instanceof AgentError)) throw error;
-          hint = '自动识别暂不可用，请在表单中填写或调整字段后继续。';
+          hint = '暂时没能识别这条消息，请再说一次。';
         }
       }
       checkAbort(signal);
@@ -364,7 +400,7 @@ export async function executeAgentGraph(
               ? `已记录：${Object.keys(state.patch)
                   .map((key) => labels[key])
                   .join('、')}。`
-              : '没有识别到有效字段，请填写表单或补充更明确的信息。'),
+              : '没能识别出需要补充的内容。'),
         };
       } catch (error) {
         checkAbort(signal);
@@ -396,7 +432,7 @@ export async function executeAgentGraph(
             {
               taskId: task.taskId,
               question: task.question,
-              answer: `本地演示咨询预约已保存，回执编号：${receipt.reference}。这不是中国嘉德正式竞买登记。`,
+              answer: `演示咨询预约已保存，回执编号：${receipt.reference}。这不是中国嘉德正式竞买登记。`,
               sources: [],
             },
           ],

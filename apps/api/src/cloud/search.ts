@@ -19,6 +19,8 @@ import {
 import { meteredTool } from '../agent/online-runtime.js';
 import { checkAbort } from '../agent/errors.js';
 import type { RuntimeOptions } from '../agent/ports.js';
+import { policyAudience } from '../tools/knowledge.js';
+import { normalizeIndependentQuestion, type ReviewedFaqLookup } from '../tools/reviewed-faq.js';
 import type { Embed } from './embeddings.js';
 
 // Chinese bigrams keep short names and catalogue terms searchable without a tokenizer.
@@ -43,6 +45,7 @@ type Hit = { id: string; payload: unknown; score: number };
 type Context = { onCount?: (count: number) => void; runtime?: RuntimeOptions };
 const guideSchema = z.object({
   title: z.string(),
+  url: z.string().startsWith('https://www.cguardian.com/help-center/').nullish(),
   text: z.string(),
   documentId: z.string(),
   version: z.string(),
@@ -64,7 +67,7 @@ function guide(hit: Hit, scope?: PolicyScope, audience?: PolicyRestrictions) {
     documentId: doc.documentId,
     title: doc.title,
     version: doc.version,
-    url: null,
+    url: doc.url ?? null,
     excerpt: doc.text,
   });
   return [{ ...source, scope: doc.scope, text: doc.text, score: hit.score }];
@@ -131,6 +134,22 @@ export function createSearch(db: Pool, embed: Embed) {
     checkAbort(signal);
     return rows;
   }
+  // Exact aliases only. A compound question still goes through the planner.
+  const findReviewedFaq: ReviewedFaqLookup = async (question, signal) => {
+    checkAbort(signal);
+    const key = normalizeIndependentQuestion(question);
+    if (!key || key.length > 200) return null;
+    const { rows } = await db.query<Hit>(
+      "SELECT id,payload,1 AS score FROM guardian_demo.search WHERE kind='guide' AND (payload->'questions') ? $1",
+      [key],
+    );
+    checkAbort(signal);
+    const audience = policyAudience(question);
+    const matches = rows.flatMap((row) => guide(row, undefined, audience));
+    if (matches.length !== 1) return null;
+    const { text, id, documentId, title, version, url, excerpt } = matches[0]!;
+    return { answer: text, source: { id, documentId, title, version, url, excerpt } };
+  };
   const retriever: KnowledgeRetriever = {
     async retrieve(query, signal, scope, audience, runtime) {
       const hits = await ranked('guide', query, signal, runtime);
@@ -227,5 +246,5 @@ export function createSearch(db: Pool, embed: Embed) {
       return list(q, signal, sessions, context, lotRefSchema.parse(ref));
     },
   };
-  return { retriever, lots };
+  return { retriever, lots, findReviewedFaq };
 }

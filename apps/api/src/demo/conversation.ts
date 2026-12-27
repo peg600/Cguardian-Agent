@@ -6,6 +6,7 @@ import type { RunInput } from '../agent/ports.js';
 import type { StructuredModel } from '../adapters/deepseek.js';
 import { createMemoryForms } from './memory.js';
 import { localCatalogue, localLots, localRetriever, sessionNames as names } from './catalogue.js';
+import { localFaq } from './guides.js';
 import { localModel } from './adapter.js';
 import { redactContacts } from '../tools/contact-text.js';
 
@@ -219,6 +220,7 @@ export class Conversation {
       auctions: this.catalogue.auctions,
       lots: localLots,
       retriever: localRetriever(steps),
+      findReviewedFaq: localFaq,
       checkpointer: active.checkpointer,
     });
     const result = await engine.execute(run, {
@@ -247,7 +249,7 @@ export class Conversation {
       const message =
         draft.status === 'ready'
           ? '请核对预约摘要，确认后生成本地回执。'
-          : '请填写下方咨询卡。仅使用示例资料，不会实际联系您。';
+          : '请仅使用示例资料，不会实际联系您。';
       const prefix = result.waiting.prompt.replace(/请补充：[^]*$/u, '').trim();
       return reply(
         draft.status === 'ready' ? message : [prefix, message].filter(Boolean).join('\n\n'),

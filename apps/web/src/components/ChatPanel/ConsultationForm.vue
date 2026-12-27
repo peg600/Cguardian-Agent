@@ -22,6 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [value: { action: 'update'; fields: ConsultationPatch }]
   confirm: [value: { action: 'confirm'; confirmed: true }]
+  modify: []
   cancel: []
   refresh: []
 }>()
@@ -46,7 +47,7 @@ async function loadSessions() {
     nextSessionPage.value = result.page * result.pageSize < result.total ? result.page + 1 : null
   } catch {
     if (sessionsRequest === request && !request.signal.aborted)
-      sessionsError.value = '暂时无法读取可咨询的拍场，请重试。'
+      sessionsError.value = '暂时无法读取可咨询的专场，请重试。'
   } finally {
     if (sessionsRequest === request) sessionsLoading.value = false
   }
@@ -89,19 +90,9 @@ const canConfirm = computed(
     props.draft.fields.consent === true &&
     !props.draft.missing.length
 )
-const fieldLabels = {
-  name: '称呼',
-  contact: '联系方式',
-  auctionSessionId: '感兴趣的拍场',
-  question: '咨询内容',
-  consent: '联系同意',
-}
-const statusLabels = {
-  collecting: '待补充',
-  ready: '待确认',
-  submitted: '已提交',
-  cancelled: '已取消',
-}
+const collecting = computed(
+  () => props.draft.status === 'collecting' && props.draft.missing.some(key => key !== 'consent')
+)
 const sessionName = computed(() => {
   const id = props.draft.fields.auctionSessionId
   return sessions.value.find(session => session.id === id)?.title ?? id
@@ -122,11 +113,7 @@ function chooseAuction(event: Event) {
 </script>
 
 <template>
-  <section class="consultation-form" aria-labelledby="consultation-heading">
-    <header>
-      <h3 id="consultation-heading">参拍咨询预约</h3>
-      <span>{{ statusLabels[draft.status] }}</span>
-    </header>
+  <section :class="collecting ? 'consultation-tools' : 'consultation-form'" aria-label="预约咨询">
     <div v-if="draft.receipt" class="receipt" role="status">
       <strong>咨询预约回执</strong>
       <p>回执号：{{ draft.receipt.reference }}</p>
@@ -135,63 +122,67 @@ function chooseAuction(event: Event) {
     </div>
     <p v-else-if="draft.status === 'cancelled'" class="muted" role="status">这份草稿已取消。</p>
     <template v-else>
-      <p v-if="draft.missing.length" class="missing">
-        待补充：{{ draft.missing.map(field => fieldLabels[field]).join('、') }}
-      </p>
-      <p v-if="!editable" class="muted" role="status">正在读取或更新草稿…</p>
-      <dl>
-        <dt>称呼</dt>
-        <dd>{{ draft.fields.name ?? '尚未填写' }}</dd>
-        <dt>联系方式</dt>
-        <dd>{{ maskedContact ?? '尚未填写' }}</dd>
-        <dt>感兴趣的拍场</dt>
-        <dd>{{ sessionName ?? '尚未填写' }}</dd>
-        <dt>咨询内容</dt>
-        <dd>{{ draft.fields.question ?? '尚未填写' }}</dd>
-        <dt>联系同意</dt>
-        <dd>{{ draft.fields.consent === true ? '已明确同意' : '尚未同意' }}</dd>
-      </dl>
-      <details :key="draft.id" :open="!draft.fields.auctionSessionId">
-        <summary>从目录选择拍场</summary>
-        <label for="consultation-session">感兴趣的拍场</label>
+      <template v-if="!collecting">
+        <h3>请核对预约信息</h3>
+        <dl>
+          <dt>专场</dt>
+          <dd>{{ sessionName }}</dd>
+          <dt>咨询内容</dt>
+          <dd>{{ draft.fields.question }}</dd>
+          <dt>称呼</dt>
+          <dd>{{ draft.fields.name }}</dd>
+          <dt>联系方式</dt>
+          <dd>{{ maskedContact }}</dd>
+        </dl>
+        <p class="muted">仅生成演示回执，不会实际联系您。</p>
+      </template>
+      <details :key="draft.version">
+        <summary>{{ draft.fields.auctionSessionId ? '更换专场' : '从目录选择专场' }}</summary>
+        <label for="consultation-session">可咨询的专场</label>
         <select
           id="consultation-session"
           :value="draft.fields.auctionSessionId ?? ''"
           :disabled="disabled || sessionsLoading || !sessions.length"
           @change="chooseAuction">
-          <option value="" disabled>请选择拍场</option>
+          <option value="" disabled>请选择专场</option>
           <option
             v-if="
               draft.fields.auctionSessionId && !sessions.some(session => session.id === draft.fields.auctionSessionId)
             "
             :value="draft.fields.auctionSessionId"
             disabled>
-            已保存的拍场
+            已保存的专场
           </option>
           <option v-for="session in sessions" :key="session.id" :value="session.id">
             {{ session.title }} · {{ session.city }} · {{ formatDate(session.startsAt) }} ·
             {{ session.status === 'ended' ? '已结束，可预约拍后咨询' : auctionStatusLabels[session.status] }}
           </option>
         </select>
-        <p v-if="sessionsLoading" class="muted" role="status">正在读取拍场…</p>
+        <p v-if="sessionsLoading" class="muted" role="status">正在读取专场…</p>
         <p v-else-if="sessionsError" class="error" role="alert">
           {{ sessionsError }}
           <button type="button" class="secondary" @click="loadSessions">重试</button>
         </p>
-        <p v-else-if="!sessions.length" class="muted">当前没有可咨询的拍场。</p>
-        <button v-else-if="nextSessionPage" type="button" class="secondary" @click="loadSessions">加载更多拍场</button>
+        <p v-else-if="!sessions.length" class="muted">当前没有可咨询的专场。</p>
+        <button v-else-if="nextSessionPage" type="button" class="secondary" @click="loadSessions">加载更多专场</button>
       </details>
       <div class="actions">
-        <button
-          type="button"
-          class="secondary"
-          :disabled="disabled"
-          @click="emit('update', { action: 'update', fields: { consent: draft.fields.consent !== true } })">
-          {{ draft.fields.consent === true ? '撤回联系同意' : '同意使用此联系方式联系我' }}
-        </button>
-        <button type="button" :disabled="!canConfirm" @click="emit('confirm', { action: 'confirm', confirmed: true })">
-          确认提交当前草稿
-        </button>
+        <template v-if="!collecting">
+          <button
+            type="button"
+            class="secondary"
+            :disabled="disabled"
+            @click="emit('update', { action: 'update', fields: { consent: draft.fields.consent !== true } })">
+            {{ draft.fields.consent === true ? '撤回联系同意' : '同意使用此联系方式联系我' }}
+          </button>
+          <button
+            type="button"
+            :disabled="!canConfirm"
+            @click="emit('confirm', { action: 'confirm', confirmed: true })">
+            确认提交
+          </button>
+          <button type="button" class="secondary" :disabled="disabled" @click="emit('modify')">修改信息</button>
+        </template>
         <button
           v-if="!cancelConfirmation"
           ref="cancelButton"
@@ -229,31 +220,37 @@ function chooseAuction(event: Event) {
   background: white;
   line-height: 1.7;
 }
-header,
+.consultation-tools,
 .actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   flex-wrap: wrap;
 }
-header {
-  justify-content: space-between;
+.consultation-tools {
+  margin-bottom: 12px;
 }
-header h3 {
+.consultation-tools details {
   margin: 0;
 }
-header span,
+.consultation-tools details[open] {
+  width: 100%;
+}
+.consultation-tools summary {
+  margin: 0;
+}
+.consultation-tools button.secondary {
+  background: transparent;
+  padding: 4px;
+  border: 0;
+}
 .muted {
   color: #716f70;
   font-size: 12px;
 }
-.missing {
-  color: var(--color-primary);
-  font-size: 14px;
-}
 dl {
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr);
+  grid-template-columns: 66px minmax(0, 1fr);
   font-size: 13px;
 }
 dt,
@@ -267,11 +264,12 @@ dt {
   color: #716f70;
 }
 details {
-  margin: 12px 0 18px;
+  margin: 8px 0 12px;
   font-size: 13px;
 }
 summary {
   cursor: pointer;
+  color: var(--color-primary);
   margin-bottom: 8px;
 }
 label {
@@ -324,8 +322,10 @@ button:disabled {
   opacity: 0.5;
 }
 h3 {
+  margin: 0;
   font-size: 16px;
 }
+.consultation-tools,
 .consultation-form {
   overflow-wrap: anywhere;
 }

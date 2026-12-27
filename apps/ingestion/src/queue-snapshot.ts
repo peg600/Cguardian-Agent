@@ -16,6 +16,7 @@ const snapshot = z.strictObject({
         title: z.string().min(1).max(300),
         url: z.url({ protocol: /^https?$/ }),
         kind: z.enum(['guide', 'schedule']),
+        questions: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
         // Blank and damaged passages belong in the review report.
         chunks: z.array(z.string().max(100_000)).min(1).max(1000),
       }),

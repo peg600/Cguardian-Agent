@@ -140,7 +140,7 @@ export class WidgetApi {
     this.stream.write(`id: ${this.cursor}\nevent: run-event\ndata: ${JSON.stringify(event)}\n\n`);
   }
 
-  waitForAppointment() {
+  waitForAppointment(stage: 'collecting' | 'review' | 'ready' = 'collecting') {
     const run = this.runs[0]!;
     run.status = 'waiting_input';
     run.interruptId = 'appointment';
@@ -163,6 +163,16 @@ export class WidgetApi {
       receipt: null,
       updatedAt: now(),
     };
+    if (stage !== 'collecting') {
+      this.draft.fields.contact = 'guest@example.com';
+      this.draft.fields.auctionSessionId = 'demo-session-autumn-ink';
+      this.draft.missing = ['consent'];
+      if (stage === 'ready') {
+        this.draft.fields.consent = true;
+        this.draft.missing = [];
+        this.draft.status = 'ready';
+      }
+    }
     this.event('run.waiting_input');
   }
 

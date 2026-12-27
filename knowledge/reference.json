@@ -37,6 +37,170 @@
       "chunks": [
         "预展开放时间为每日十时至十七时。请提前安排。"
       ]
+    },
+    {
+      "title": "首次参拍与现场登记",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide",
+      "kind": "guide",
+      "chunks": [
+        "第一次到现场参拍，请携带本人有效身份证件，首次登记需要您本人办理。\n\n1. 在现场办理竞买登记，签署竞买协议。\n2. 按该场要求交纳保证金，办理竞买号牌。\n\n如果您打算在线出价，您想跟拍现场拍卖，还是参加纯网络拍卖？两种方式的号牌申请流程有所不同。"
+      ],
+      "questions": [
+        "第一次参拍需要准备哪些材料",
+        "第一次参拍需要准备什么",
+        "第一次参拍要准备什么",
+        "首次参拍需要哪些材料",
+        "首次参拍需要准备什么",
+        "第一次参加拍卖需要准备哪些材料",
+        "第一次参加拍卖需要准备什么",
+        "第一次去现场参拍需要什么证件",
+        "首次参拍能让别人代办登记吗",
+        "现场参拍需要准备什么",
+        "现场竞买怎么办理登记"
+      ]
+    },
+    {
+      "title": "预展与查验拍品",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide",
+      "kind": "guide",
+      "chunks": [
+        "预展在正式拍卖前举行。您可以先从图录中记下感兴趣的拍品编号，再到预展现场查看实物，向业务人员了解作品状况。"
+      ],
+      "questions": [
+        "什么是预展",
+        "什么是拍卖预展",
+        "拍卖预展是什么",
+        "预展是什么",
+        "预展可以看实物吗"
+      ]
+    },
+    {
+      "title": "办理电话委托",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide",
+      "kind": "guide",
+      "chunks": [
+        "请先确认该专场是否接受电话委托。下载对应拍卖会的授权书，填写拍品图录号和名称，由本人签名，并按要求提交保证金付款凭证。"
+      ],
+      "questions": [
+        "电话委托需要哪些材料",
+        "怎么办理电话委托",
+        "怎么申请电话委托"
+      ]
+    },
+    {
+      "title": "同步拍卖如何申请网络号牌",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=syncBidAuctionGuide",
+      "kind": "guide",
+      "chunks": [
+        "如果您想在线跟拍现场拍卖，可以在官网或嘉德 App 的“竞买号牌”中选择拍卖会，也可以从专场详情申请网络号牌。完成身份认证、签约和保证金交纳后，请在号牌下核对可用竞买额度。"
+      ],
+      "questions": [
+        "同步拍卖怎么申请网络号牌",
+        "同步拍卖怎么参加",
+        "怎么在线跟拍现场拍卖",
+        "我想跟拍现场拍卖",
+        "跟拍现场拍卖"
+      ]
+    },
+    {
+      "title": "参加网络拍卖（E-BIDDING）",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineAuctionGuide",
+      "kind": "guide",
+      "chunks": [
+        "参加纯网络拍卖，请提前完善网络账户资料、按该场要求交纳保证金，并为对应拍卖会申请网络号牌。审核结果请留意短信或邮件，报名截止时间以该场公告为准。"
+      ],
+      "questions": [
+        "网络拍卖怎么参加",
+        "怎么参加网络拍卖",
+        "线上参拍需要准备什么",
+        "纯网络拍卖",
+        "我想参加纯网络拍卖",
+        "网络拍卖怎么申请号牌"
+      ]
+    },
+    {
+      "title": "网络拍卖预先出价",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineAuctionGuide",
+      "kind": "guide",
+      "chunks": [
+        "网络拍卖中，您可以为目标拍品设定最高预先出价。系统会按竞价阶梯代为出价。修改或撤销限制请查看该场的网络拍卖指南。"
+      ],
+      "questions": [
+        "网络拍卖可以提前出价吗"
+      ]
+    },
+    {
+      "title": "保税拍品提货",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=bondedItemsBidNeedKnow",
+      "kind": "guide",
+      "chunks": [
+        "图录中标明保税的拍品不能在拍卖现场直接提取。请先向嘉德客服确认提货地点、预约安排，以及进口或暂存的办理要求。"
+      ],
+      "questions": [
+        "保税拍品能在现场提货吗"
+      ]
+    },
+    {
+      "title": "内地业务开票说明",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=InvoiceDescription",
+      "kind": "guide",
+      "chunks": [
+        "办理嘉德内地业务发票时，请核对抬头与买受人姓名是否一致。个人抬头通常可在中国嘉德 App 中办理。公司委托个人竞买时，请先核对单位委托和开票材料。"
+      ],
+      "questions": [
+        "拍品成交后怎么开发票",
+        "个人怎么开发票"
+      ]
+    },
+    {
+      "title": "嘉德 BLUE 即刻拍参与方式",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=instantBidGuide",
+      "kind": "guide",
+      "chunks": [
+        "嘉德 BLUE 即刻拍在中国嘉德 App 内参加，使用即刻拍专属账户。参加其他线上拍卖时，请另按对应拍卖会要求办理认证。"
+      ],
+      "questions": [
+        "即刻拍怎么参加",
+        "怎么参加即刻拍"
+      ]
+    },
+    {
+      "title": "买家文件下载",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=fileDownload",
+      "kind": "guide",
+      "chunks": [
+        "在嘉德官网的“购买”栏目进入“文件下载”，可以找到电话委托竞投授权书、提货授权书和代付款确认书。请核对拍卖会及举办主体，个人与单位委托使用的模板不同。"
+      ],
+      "questions": [
+        "哪里可以下载提货授权书",
+        "提货授权书在哪里下载"
+      ]
+    },
+    {
+      "title": "藏品送拍与预约看件",
+      "url": "https://www.cguardian.com/help-center/seller-guide?tabIndex=0",
+      "kind": "guide",
+      "chunks": [
+        "线上送拍可以通过嘉德官网列出的征集邮箱或官方企业微信提交藏品清晰照片和联系方式。若需进一步查看实物，业务人员会与您联系。请勿在此对话中发送个人联系方式。"
+      ],
+      "questions": [
+        "我有藏品想送拍",
+        "怎么送拍",
+        "如何送拍",
+        "藏品怎么送拍"
+      ]
+    },
+    {
+      "title": "核实征集渠道",
+      "url": "https://www.cguardian.com/help-center/seller-guide?tabIndex=1",
+      "kind": "guide",
+      "chunks": [
+        "核实藏品征集信息时，请从中国嘉德官网、官方 App 或“中国嘉德拍卖”微信公众号查询征集公告，通过官网列出的联系方式核实对方身份。"
+      ],
+      "questions": [
+        "怎么核实征集信息",
+        "如何核实征集渠道"
+      ]
     }
   ]
 }

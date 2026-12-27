@@ -40,7 +40,7 @@ flowchart LR
 
 ## 知识处理
 
-云端演示通过[初始化命令](../apps/api/src/cloud/setup.ts)导入审核过的合成快照。规则与图录分开[检索](../apps/api/src/cloud/search.ts)，通过资料范围和版本检查后才能交付。下面的完整文档处理链在独立服务环境运行。
+云端演示通过[初始化命令](../apps/api/src/cloud/setup.ts)导入嘉德公开指南摘编和合成样例。明确的独立问题与审核过的问法匹配且来源唯一时，按来源范围和有效期直接返回片段。复合问题仍交给规划器。规则与图录分开[检索](../apps/api/src/cloud/search.ts)，通过资料范围和版本检查后才能交付。下面的完整文档处理链在独立服务环境运行。
 
 ```mermaid
 flowchart LR

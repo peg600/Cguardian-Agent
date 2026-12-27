@@ -98,6 +98,24 @@ test('deployed handler streams the sample answers to the production widget', asy
       await page.getByRole('button', { name: '发送', exact: true }).click();
       await expect(page.getByRole('dialog')).toContainText(answer, { timeout: 10000 });
     }
+    await page.goto(origin);
+    const dialog = page.getByRole('dialog');
+    const shortcut = (name) => dialog.getByRole('button', { name, exact: true }).click();
+    await shortcut('拍卖日程');
+    await expect(dialog).toContainText('拍卖日程（北京时间）', { timeout: 10000 });
+    await expect(dialog).toContainText('即将开始');
+    await expect(dialog).not.toContainText(/已结束|夏日藏趣|\/events\//u);
+    await shortcut('竞买指南');
+    await expect(dialog).toContainText('本人有效身份证件', { timeout: 10000 });
+    await dialog.getByText('首次参拍与现场登记', { exact: true }).first().click();
+    await expect(dialog.getByRole('link', { name: '首次参拍与现场登记' })).toHaveAttribute(
+      'href',
+      /buyers-guide\?tabId=offlineAuctionGuide$/,
+    );
+    await shortcut('预约咨询');
+    await expect(dialog).toContainText('您想咨询哪个专场', { timeout: 10000 });
+    await expect(dialog.getByRole('button', { name: '确认提交' })).toHaveCount(0);
+    await expect(dialog.getByRole('textbox', { name: '输入问题' })).toBeEnabled();
     expect(failed).toEqual([]);
   } finally {
     await page.close();

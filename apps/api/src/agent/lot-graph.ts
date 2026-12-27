@@ -407,7 +407,7 @@ export async function executeLot(
   const total =
     mode === 'recommend' ? null : mode === 'detail' ? 1 : (matchCount ?? offset + matches.length);
   const pageSummary =
-    matchCount === undefined
+    matchCount === undefined || matchCount <= limit
       ? ''
       : `共 ${matchCount} 件，第 ${page}/${Math.ceil(matchCount / limit)} 页，列出第 ${offset + 1} 至 ${offset + rows.length} 件。`;
   const header = detail
@@ -427,14 +427,18 @@ export async function executeLot(
       if (!session) throw changed();
       return [
         label(lot),
-        session.title + ' · /sessions/' + session.sessionId,
+        `所属专场 · ${session.title}`,
         ...(detail ? evidence(detail, task.question) : []),
-        lot.sourceUrl,
+        ...(new URL(lot.sourceUrl).hostname === 'auction.example.com'
+          ? []
+          : [`图录来源 · ${lot.sourceUrl}`]),
       ].join('\n');
     }),
     ...(matches.length > rows.length
       ? [`还有其他匹配结果，可继续查询第 ${page + 1} 页，或按作者、拍场、图录号缩小范围。`]
-      : []),
+      : detail
+        ? []
+        : ['可提供图录号，继续查询拍品详情。']),
   ].join('\n\n');
   return result(answer, {
     kind: 'session_list',

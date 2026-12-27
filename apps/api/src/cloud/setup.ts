@@ -7,15 +7,11 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import {
-  lotFingerprint,
-  lotRowSchema,
-  referenceDigest,
-  sourceManifestSchema,
-} from '@auction/contracts';
+import { lotFingerprint, lotRowSchema } from '@auction/contracts';
 import { auctionEvents, auctions } from '../db/schema.js';
 import { createDemoCatalogue } from '../db/seeds/catalog.js';
 import { sampleAutumnCatalogue } from '../db/seeds/sample.js';
+import { guideSamples } from '../demo/guides.js';
 import { dimensions, embeddingModel, type Embed } from './embeddings.js';
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -24,39 +20,7 @@ async function json(path: string): Promise<unknown> {
 }
 
 async function samples(now: Date) {
-  const snapshot = await json('knowledge/reference.json');
-  if (hash(JSON.stringify(snapshot)) !== referenceDigest) throw Error('Unexpected guide snapshot');
-  const docs = z
-    .object({
-      documents: z.array(
-        z.object({
-          title: z.string(),
-          url: z.string(),
-          chunks: z.array(z.string().min(1).max(2000)),
-        }),
-      ),
-    })
-    .parse(snapshot).documents;
-  const { sources } = sourceManifestSchema.parse(await json('knowledge/sources.example.json'));
-  const guides = sources.flatMap((source) => {
-    const doc = docs.find((d) => d.title === source.title && d.url === source.url);
-    if (
-      !doc ||
-      !source.approved ||
-      !source.scope ||
-      !['general', 'session'].includes(source.scope.kind) ||
-      Date.parse(source.effectiveAt) > +now ||
-      Date.parse(source.expiresAt) <= +now
-    )
-      throw Error('Invalid sample document or scope');
-    const { documentId, version, title, scope, effectiveAt, expiresAt } = source;
-    return doc.chunks.map((text, i) => ({
-      id: documentId + '-' + i,
-      kind: 'guide',
-      body: title + ' ' + text,
-      payload: { documentId, version, title, scope, effectiveAt, expiresAt, text },
-    }));
-  });
+  const guides = await guideSamples(now);
   const autumn = sampleAutumnCatalogue();
   const lots = z
     .array(lotRowSchema)
@@ -114,6 +78,27 @@ export async function setupDemo(pool: Pool, embed: Embed | null, now = new Date(
   });
   await new PostgresSaver(pool, undefined, { schema: 'workflow' }).setup();
 
+  const counts = await updateIndex(pool, embed, objects, { events, sessions });
+  return { events: events.length, sessions: sessions.length, ...counts };
+}
+
+export async function refreshGuides(pool: Pool, embed: Embed, now = new Date()) {
+  const guard = await pool.query(`SELECT to_regclass('guardian_demo.installation') IS NOT NULL
+    AND EXISTS (SELECT 1 FROM guardian_demo.search WHERE kind='guide')
+    AND NOT EXISTS (SELECT 1 FROM app.auction_events WHERE NOT is_demo)
+    AND NOT EXISTS (SELECT 1 FROM app.auctions WHERE NOT is_demo) AS ok`);
+  if (!guard.rows[0]?.ok) throw Error('Expected an initialized demo database');
+  return updateIndex(pool, embed, await guideSamples(now));
+}
+
+type Samples = Awaited<ReturnType<typeof samples>>;
+async function updateIndex(
+  pool: Pool,
+  embed: Embed | null,
+  objects: Samples['objects'],
+  catalogue?: Pick<Samples, 'events' | 'sessions'>,
+) {
+  const db = drizzle(pool);
   const cached = new Map(
     (
       await pool.query<{ fingerprint: string; vector: string }>(
@@ -141,31 +126,36 @@ export async function setupDemo(pool: Pool, embed: Embed | null, now = new Date(
   }
   await db.transaction(async (tx) => {
     await tx.execute('SELECT pg_advisory_xact_lock(2061127, 6)');
-    for (const row of events) {
-      const saved = await tx
-        .insert(auctionEvents)
-        .values(row)
-        .onConflictDoUpdate({
-          target: auctionEvents.id,
-          set: row,
-          setWhere: eq(auctionEvents.isDemo, true),
-        })
-        .returning({ id: auctionEvents.id });
-      if (!saved.length) throw Error('Non-demo event');
+    if (catalogue) {
+      const { events, sessions } = catalogue;
+      for (const row of events) {
+        const saved = await tx
+          .insert(auctionEvents)
+          .values(row)
+          .onConflictDoUpdate({
+            target: auctionEvents.id,
+            set: row,
+            setWhere: eq(auctionEvents.isDemo, true),
+          })
+          .returning({ id: auctionEvents.id });
+        if (!saved.length) throw Error('Non-demo event');
+      }
+      for (const row of sessions) {
+        const saved = await tx
+          .insert(auctions)
+          .values(row)
+          .onConflictDoUpdate({
+            target: auctions.id,
+            set: row,
+            setWhere: eq(auctions.isDemo, true),
+          })
+          .returning({ id: auctions.id });
+        if (!saved.length) throw Error('Non-demo session');
+      }
+      await tx.execute('DELETE FROM guardian_demo.search');
+    } else {
+      await tx.execute("DELETE FROM guardian_demo.search WHERE kind='guide'");
     }
-    for (const row of sessions) {
-      const saved = await tx
-        .insert(auctions)
-        .values(row)
-        .onConflictDoUpdate({
-          target: auctions.id,
-          set: row,
-          setWhere: eq(auctions.isDemo, true),
-        })
-        .returning({ id: auctions.id });
-      if (!saved.length) throw Error('Non-demo session');
-    }
-    await tx.execute('DELETE FROM guardian_demo.search');
     for (const item of items) {
       await tx.execute(sql`INSERT INTO guardian_demo.search (id,kind,body,payload,fingerprint,embedding)
         VALUES (${item.id},${item.kind},${item.body},${JSON.stringify(item.payload)}::jsonb,
@@ -173,8 +163,6 @@ export async function setupDemo(pool: Pool, embed: Embed | null, now = new Date(
     }
   });
   return {
-    events: events.length,
-    sessions: sessions.length,
     indexed: items.length,
     embedded: embed ? missing.length : 0,
     pendingEmbeddings: embed ? 0 : missing.length,

@@ -76,7 +76,7 @@
         "planTypes": ["knowledge"],
         "status": "completed",
         "maxSources": 0,
-        "answerIncludes": ["没有找到足够且有效的资料", "无法确认"]
+        "answerIncludes": ["暂时无法确认", "专场名称", "预约咨询"]
       },
       "critical": true
     },
@@ -128,8 +128,8 @@
       "expect": {
         "planTypes": ["auction"],
         "status": "completed",
-        "answerIncludes": ["/sessions/demo-beijing-painting-20261205"],
-        "answerExcludes": ["/sessions/demo-beijing-ceramics-20261212"]
+        "answerIncludes": ["中国嘉德2026秋季书画专场"],
+        "answerExcludes": ["中国嘉德2026秋季瓷器与工艺品专场"]
       }
     },
     {
@@ -200,10 +200,10 @@
       "expect": {
         "planTypes": ["auction"],
         "status": "completed",
-        "answerIncludes": ["/sessions/demo-beijing-ceramics-20261212"],
+        "answerIncludes": ["中国嘉德2026秋季瓷器与工艺品专场"],
         "answerExcludes": [
-          "/sessions/demo-beijing-ceramics-20261205",
-          "/sessions/demo-beijing-lacquer-20261212"
+          "中国嘉德2026秋季瓷器预展专场",
+          "秋季漆器专场"
         ]
       }
     },
@@ -262,7 +262,7 @@
         "planTypes": ["knowledge", "auction"],
         "status": "completed",
         "minSources": 1,
-        "answerIncludes": ["保证金", "/sessions/demo-beijing-painting-20261205"],
+        "answerIncludes": ["保证金", "中国嘉德2026秋季书画专场"],
         "sourceDocumentIds": ["doc-deposit"]
       }
     },
@@ -298,7 +298,8 @@
         "formMissing": ["name", "contact"],
         "formStatus": "collecting",
         "submissionCount": 0,
-        "answerIncludes": ["称呼", "联系方式"]
+        "answerIncludes": ["您想咨询哪个专场"],
+        "answerExcludes": ["称呼", "联系方式", "确认提交"]
       },
       "critical": true,
       "steps": [
@@ -396,7 +397,7 @@
       "expect": {
         "planTypes": ["auction", "consultation"],
         "status": "waiting_input",
-        "answerIncludes": ["/sessions/demo-beijing-ceramics-20261212"]
+        "answerIncludes": ["中国嘉德2026秋季瓷器与工艺品专场"]
       }
     },
     {
@@ -467,7 +468,8 @@
         "formMissing": ["name", "contact"],
         "formStatus": "collecting",
         "submissionCount": 0,
-        "answerIncludes": ["称呼", "联系方式"]
+        "answerIncludes": ["您想咨询哪个专场"],
+        "answerExcludes": ["称呼", "联系方式", "确认提交"]
       },
       "steps": [
         {

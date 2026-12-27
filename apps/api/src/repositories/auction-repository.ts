@@ -12,9 +12,15 @@ import {
 } from '@auction/contracts';
 import { createLazyPool } from '../db/pool.js';
 
+// The public catalogue also serves historical lookups. Only the schedule opts in.
+type EventSearch = AuctionEventsQuery &
+  Pick<AuctionSessionsQuery, 'dateFrom' | 'dateTo' | 'endedBy'> & {
+    activeOnly?: boolean | undefined;
+  };
+
 export interface AuctionRepository {
   listEvents(
-    query: AuctionEventsQuery,
+    query: EventSearch,
     now: Date,
   ): Promise<{ data: AuctionEvent[]; total: number; isDemo: boolean }>;
   eventDetail(
@@ -146,6 +152,14 @@ export function createAuctionRepository(getUrl?: () => string | undefined): Auct
         c.equals('e.city', query.city);
         c.search(['e.title', 'e.description'], query.q);
         c.status('e', query.status, now);
+        // An event spans [starts_at, ends_at), including any day it overlaps.
+        if (query.activeOnly) c.clauses.push(`e.ends_at > ${c.parameter(now)}`);
+        if (query.dateFrom)
+          c.clauses.push(
+            `e.ends_at > ${c.parameter(new Date(`${query.dateFrom}T00:00:00+08:00`))}`,
+          );
+        c.throughBeijingDay('e.starts_at', query.dateTo);
+        c.throughBeijingDay('e.ends_at', query.endedBy);
         const count = await client.query<{ total: number }>(
           `SELECT count(*)::integer AS total FROM app.auction_events e ${c.where}`,
           c.values,

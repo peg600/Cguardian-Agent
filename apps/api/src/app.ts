@@ -24,7 +24,7 @@ import {
 import type { FormRepository, WorkflowRepository } from './agent/ports.js';
 import { createFormRepository } from './repositories/form-repository.js';
 import { shutdownTracing } from './adapters/tracing.js';
-import type { createChatMessageRouter } from './agent/chat-message-router.js';
+import { createChatMessageRouter } from './agent/chat-message-router.js';
 import { createReadiness } from './readiness.js';
 
 export function buildApp(
@@ -91,7 +91,8 @@ export function buildApp(
         events: conversationEvents,
         idleMs: options.conversationStreamIdleMs ?? 120_000,
         forms,
-        ...(options.routeChatMessage && { routeChatMessage: options.routeChatMessage }),
+        routeChatMessage:
+          options.routeChatMessage ?? createChatMessageRouter(undefined, repository),
       },
     );
   });

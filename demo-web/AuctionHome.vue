@@ -71,7 +71,9 @@ async function close() {
           <path d="M1 8H20M14 2L20 8L14 14" />
         </svg>
       </button>
-      <p>场次、拍品与条款均为合成样本，预约仅供演示。请勿输入真实个人信息。</p>
+      <p>
+        场次、拍品和预约仅供演示。参拍指南摘编自嘉德公开资料，具体要求以当场公告为准。请勿输入真实个人信息。
+      </p>
     </section>
     <ChatPanel
       v-if="visible"

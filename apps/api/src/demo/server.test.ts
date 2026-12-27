@@ -30,6 +30,21 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 describe('local desk over HTTP and the checkpointed graph', () => {
+  it('answers the three chat shortcuts in one session without model calls', async () => {
+    const generate = vi.fn(async () => {
+      throw Error('unexpected model call');
+    });
+    const { ask } = setup({ generate });
+    const first = await ask('最近有哪些拍卖会？');
+    expect(first.answer).toContain('即将开始');
+    expect(first.answer).not.toMatch(/夏日藏趣|已结束|\/events\//u);
+    const guide = await ask('第一次参拍需要准备哪些材料？', first.sessionId);
+    expect(guide.answer).toContain('本人有效身份证件');
+    const booking = await ask('我想预约咨询', first.sessionId);
+    expect(booking.answer).toContain('您想咨询哪个专场');
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it('uses the scoped amount and never reuses it for another lot or an ambiguous request', async () => {
     const { ask } = setup();
     const result = await ask(ink);

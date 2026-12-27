@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const knowledgeUnavailableAnswer =
-  '当前知识库中没有找到足够且有效的资料，暂时无法确认。请补充具体问题，或以官方最新说明为准。';
+  '这项要求我暂时无法确认。请告诉我拍卖会或专场名称，以及您打算现场参加还是在线参加。我可以再帮您查一下，也可以帮您预约咨询。';
 
 export const answerSourceSchema = z.object({
   id: z.string().min(1).max(200),

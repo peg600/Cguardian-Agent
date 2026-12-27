@@ -137,7 +137,11 @@ describe('lot task on the auction runtime', () => {
     expect(found.answer).toContain('上款“青松先生”即青松客');
     expect(found.answer).toContain('不画一笔水');
     expect(found.answer).toContain('没有可核对的价格');
-    expect(found.answer).toContain(first.sourceUrl);
+    expect(found.answer).toContain(`图录号 ${first.itemCode}`);
+    expect(found.answer).not.toContain('auction.example.com');
+    expect(found).toMatchObject({ data: { lots: [{ sourceUrl: first.sourceUrl }] } });
+    expect(found.answer).toContain('所属专场');
+    expect(found.answer).not.toContain('/sessions/');
     expect(detail.mock.calls[0]?.[0]).toEqual(ref);
     expect(reserve).toHaveBeenCalledTimes(5);
     auctions.sessionDetail = async () => null;
