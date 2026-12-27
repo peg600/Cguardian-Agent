@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import { loadDemoEnv } from './env.js';
-import { limits, allowances, dollars } from './budget.js';
+import { limits, allowances, dollars, demoTimeZone } from './budget.js';
 import { sameDemoDatabase } from './guard.js';
 
 loadDemoEnv();
@@ -44,9 +44,15 @@ try {
   }
   console.log('Total including reservations', usd(used), '/', usd(total));
   const today = await db.query(
-    "SELECT requests FROM guardian_demo.daily_usage WHERE day=(now() AT TIME ZONE 'UTC')::date",
+    'SELECT requests FROM guardian_demo.daily_usage WHERE day=(now() AT TIME ZONE $1)::date',
+    [demoTimeZone],
   );
-  console.log('Deployed requests today (UTC)', today.rows[0]?.requests ?? 0, '/', daily);
+  console.log(
+    `Deployed requests today (${demoTimeZone})`,
+    today.rows[0]?.requests ?? 0,
+    '/',
+    daily,
+  );
 } catch {
   console.error('Unable to read the demo ledger. Check the database and run pnpm demo:setup.');
   process.exitCode = 1;

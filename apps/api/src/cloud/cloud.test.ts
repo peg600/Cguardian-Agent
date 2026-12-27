@@ -196,16 +196,19 @@ describe('OpenAI demo requests', () => {
     expect(request).toHaveBeenCalledOnce();
   });
 
-  it('does not contact either paid endpoint after the shared quota is exhausted', async () => {
-    const request = transport({});
-    const blocked = new AgentError('DEMO_LIMIT', '今日额度已用完');
-    vi.mocked(reserveInference).mockRejectedValueOnce(blocked).mockRejectedValueOnce(blocked);
-    await expect(plan()).rejects.toMatchObject({ code: 'DEMO_LIMIT' });
-    await expect(createEmbedder(env)(['预展'], new AbortController().signal)).rejects.toMatchObject(
-      { code: 'DEMO_LIMIT' },
-    );
-    expect(request).not.toHaveBeenCalled();
-  });
+  it.each(['DEMO_DAILY_LIMIT', 'DEMO_BUDGET_LIMIT'])(
+    'does not contact either paid endpoint after %s',
+    async (code) => {
+      const request = transport({});
+      const blocked = new AgentError(code, '额度不足');
+      vi.mocked(reserveInference).mockRejectedValueOnce(blocked).mockRejectedValueOnce(blocked);
+      await expect(plan()).rejects.toMatchObject({ code });
+      await expect(
+        createEmbedder(env)(['预展'], new AbortController().signal),
+      ).rejects.toMatchObject({ code });
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('GPT ranking', () => {

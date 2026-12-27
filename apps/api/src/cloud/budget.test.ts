@@ -50,6 +50,7 @@ describe('demo model selection', () => {
     expect(() => limits({ DEMO_BUDGET_SCOPE: 'unknown' })).toThrow();
     expect(limits({ VERCEL: '1', DEMO_BUDGET_SCOPE: 'development' })).toMatchObject({
       scope: 'demo',
+      daily: 300,
       bucket: 15e9,
       total: 25e9,
     });
@@ -57,6 +58,23 @@ describe('demo model selection', () => {
 });
 
 describe('usage settlement in nanodollars', () => {
+  it('rejects oversized input separately before reserving any quota', async () => {
+    const db = { connect: vi.fn() };
+    await expect(
+      reserveInference(
+        {},
+        {
+          model: sol,
+          operation: 'research_plan',
+          body: 'x'.repeat(128_000),
+          maxOutput: 100,
+        },
+        db as unknown as Pool,
+      ),
+    ).rejects.toMatchObject({ code: 'DEMO_REQUEST_TOO_LARGE' });
+    expect(db.connect).not.toHaveBeenCalled();
+  });
+
   it.each(['BEGIN', 'INSERT INTO guardian_demo.inference_usage', 'COMMIT'])(
     'does not bill a request cancelled during %s',
     async (step) => {
@@ -67,7 +85,7 @@ describe('usage settlement in nanodollars', () => {
         query: vi.fn(async (sql: string) => {
           calls.push(sql);
           if (step === 'COMMIT' ? sql === step : sql.includes(step)) controller.abort();
-          return { rowCount: 1 };
+          return { rows: [{ affordable: true, admitted: true }] };
         }),
       };
       const db = { connect: async () => client } as unknown as Pool;
@@ -88,6 +106,10 @@ describe('usage settlement in nanodollars', () => {
       if (step === 'COMMIT') {
         expect(calls.join(' ')).toContain('DELETE FROM guardian_demo.inference_usage');
         expect(calls.join(' ')).toContain('requests=d.requests-1');
+        expect(client.query).toHaveBeenCalledWith(
+          expect.stringContaining('created_at AT TIME ZONE $2'),
+          [expect.any(String), 'Asia/Shanghai'],
+        );
       } else {
         expect(calls).toContain('ROLLBACK');
         expect(calls).not.toContain('COMMIT');

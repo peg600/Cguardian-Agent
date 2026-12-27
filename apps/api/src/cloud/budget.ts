@@ -7,6 +7,7 @@ import { astra, sol, embeddingModel, type DemoModel } from './models.js';
 
 const pool = createLazyPool(undefined, { max: 3 });
 export const closeBudget = pool.close;
+export const demoTimeZone = 'Asia/Shanghai';
 export const dollars = 1_000_000_000;
 export const allowances = { development: 5, eval: 5, demo: 15 };
 
@@ -79,7 +80,7 @@ export function limits(env: NodeJS.ProcessEnv) {
     scope: scope.data,
     total: Math.floor(usd * dollars),
     bucket: allowances[scope.data] * dollars,
-    daily: integerSetting(env, 'DEMO_DAILY_LIMIT', 100, 100000),
+    daily: integerSetting(env, 'DEMO_DAILY_LIMIT', 300, 100000),
   };
 }
 
@@ -98,7 +99,7 @@ export async function reserveInference(env: NodeJS.ProcessEnv, request: Request,
   const { model, operation, maxOutput, signal } = request;
   if (signal) checkAbort(signal);
   const bytes = Buffer.byteLength(JSON.stringify(request.body));
-  if (bytes > 128_000) throw new AgentError('DEMO_LIMIT', '本次请求过长，请缩短问题。');
+  if (bytes > 128_000) throw new AgentError('DEMO_REQUEST_TOO_LARGE', '本次请求过长，请缩短问题。');
   const price = prices[model];
   const reserved = (bytes + 1024) * price.write12 + maxOutput * price.output;
   const id = randomUUID();
@@ -111,7 +112,10 @@ export async function reserveInference(env: NodeJS.ProcessEnv, request: Request,
       'BEGIN ISOLATION LEVEL READ COMMITTED; SELECT pg_advisory_xact_lock(2061127, 7)',
     );
     if (signal) checkAbort(signal);
-    const saved = await client.query(
+    // Use the same instant for the counter and ledger, even if the lock spans midnight.
+    const {
+      rows: [admission],
+    } = await client.query<{ affordable: boolean; admitted: boolean }>(
       `WITH totals AS (
           SELECT coalesce(sum(coalesce(cost_nanos,reserved_nanos)),0) AS total,
             coalesce(sum(coalesce(cost_nanos,reserved_nanos)) FILTER (WHERE scope=$1),0) AS bucket
@@ -121,17 +125,32 @@ export async function reserveInference(env: NodeJS.ProcessEnv, request: Request,
           WHERE total+$2::bigint <= $3::bigint AND bucket+$2::bigint <= $4::bigint
         ), counted AS (
           INSERT INTO guardian_demo.daily_usage AS d (day, requests)
-          SELECT (now() AT TIME ZONE 'UTC')::date,1 FROM affordable WHERE $1='demo'
+          SELECT (statement_timestamp() AT TIME ZONE $9)::date,1 FROM affordable WHERE $1='demo'
           ON CONFLICT (day) DO UPDATE SET requests=d.requests+1 WHERE d.requests<$5
           RETURNING day
+        ), reserved AS (
+          INSERT INTO guardian_demo.inference_usage (id,scope,model,operation,reserved_nanos,created_at)
+          SELECT $6,$1,$7,$8,$2::bigint,statement_timestamp() FROM affordable
+          WHERE $1<>'demo' OR EXISTS (SELECT 1 FROM counted)
+          RETURNING id
         )
-        INSERT INTO guardian_demo.inference_usage (id,scope,model,operation,reserved_nanos)
-        SELECT $6,$1,$7,$8,$2::bigint FROM affordable
-        WHERE $1<>'demo' OR EXISTS (SELECT 1 FROM counted)
-        RETURNING id`,
-      [limit.scope, reserved, limit.total, limit.bucket, limit.daily, id, model, operation],
+        SELECT EXISTS (SELECT 1 FROM affordable) AS affordable,
+               EXISTS (SELECT 1 FROM reserved) AS admitted`,
+      [
+        limit.scope,
+        reserved,
+        limit.total,
+        limit.bucket,
+        limit.daily,
+        id,
+        model,
+        operation,
+        demoTimeZone,
+      ],
     );
-    if (!saved.rowCount) throw new AgentError('DEMO_LIMIT', '演示请求或费用额度不足。');
+    if (!admission) throw new AgentError('AGENT_CONFIG', '无法确认请求额度。');
+    if (!admission.affordable) throw new AgentError('DEMO_BUDGET_LIMIT', '演示累计费用预算不足。');
+    if (!admission.admitted) throw new AgentError('DEMO_DAILY_LIMIT', '今日演示请求次数已用完。');
     if (signal) checkAbort(signal);
     await client.query('COMMIT');
     committed = true;
@@ -140,11 +159,11 @@ export async function reserveInference(env: NodeJS.ProcessEnv, request: Request,
       await client.query(
         `WITH refunded AS (
           DELETE FROM guardian_demo.inference_usage WHERE id=$1 AND cost_nanos IS NULL
-          RETURNING scope, (created_at AT TIME ZONE 'UTC')::date AS day
+          RETURNING scope, (created_at AT TIME ZONE $2)::date AS day
         )
         UPDATE guardian_demo.daily_usage d SET requests=d.requests-1
         FROM refunded r WHERE r.scope='demo' AND d.day=r.day`,
-        [id],
+        [id, demoTimeZone],
       );
       checkAbort(signal);
     }

@@ -42,6 +42,8 @@ test('deployed handler streams the sample answers to the production widget', asy
       SESSION_SECRET: randomBytes(32).toString('hex'),
       WORKER_CONCURRENCY: '3',
       DEMO_DAILY_LIMIT: '100000',
+      DEMO_BUDGET_USD: '25',
+      DEMO_BUDGET_SCOPE: 'demo',
     });
     const { localModel } = await import('../../apps/api/dist/demo/adapter.js');
     globalThis.fetch = async (url, init) => {
@@ -137,6 +139,17 @@ test('deployed handler streams the sample answers to the production widget', asy
     await expect(dialog).toContainText('您想咨询哪个专场', { timeout: 10000 });
     await expect(dialog.getByRole('button', { name: '确认提交' })).toHaveCount(0);
     await expect(dialog.getByRole('textbox', { name: '输入问题' })).toBeEnabled();
+    for (const [daily, budget, message] of [
+      ['1', '25', '今日演示请求次数已用完，将于明天北京时间 00:00 自动恢复。'],
+      ['100000', '0.000001', '演示累计费用预算不足，不会在零点自动恢复，请联系管理员。'],
+    ]) {
+      process.env.DEMO_DAILY_LIMIT = daily;
+      process.env.DEMO_BUDGET_USD = budget;
+      await page.goto(origin);
+      await composer.fill('我想对比一下两个书画专场的时间和保证金。');
+      await dialog.getByRole('button', { name: '发送', exact: true }).click();
+      await expect(dialog).toContainText(message, { timeout: 10000 });
+    }
     expect(failed).toEqual([]);
   } finally {
     await page.close();
@@ -151,6 +164,8 @@ test('deployed handler streams the sample answers to the production widget', asy
       'SESSION_SECRET',
       'WORKER_CONCURRENCY',
       'DEMO_DAILY_LIMIT',
+      'DEMO_BUDGET_USD',
+      'DEMO_BUDGET_SCOPE',
       'AUCTION_PROFILE',
     ]) {
       if (saved[name] === undefined) delete process.env[name];

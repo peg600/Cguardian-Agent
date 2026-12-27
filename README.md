@@ -63,5 +63,6 @@ pnpm check
 3. [代码导读](docs/code-guide.md) 按问题定位具体文件、函数与测试。
 4. [技术决策](docs/decisions.md) 记录方案取舍、适用条件和代价。
 5. [部署与排障](docs/deployment.md) 说明本地配置、服务依赖、故障定位与数据边界。
+6. [两轮问答优化复盘](docs/answer-optimization.md) 对照三个版本的答复质量、降级、耗时和模型费用。
 
 `pnpm audit:public` 检查待分享的源码和样本。它跳过本机设置、依赖、构建产物及 Git 历史，不能代替对新增文件的人工复核。

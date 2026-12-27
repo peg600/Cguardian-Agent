@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { refreshGuides, setupDemo } from './setup.js';
 import { createSearch } from './search.js';
 import { buildCloudApp } from './app.js';
-import { reserveInference, dollars } from './budget.js';
+import { reserveInference, dollars, demoTimeZone } from './budget.js';
 import { sol } from './models.js';
 import { readModelHistory } from '../repositories/model-history.js';
 import { localModel } from '../demo/adapter.js';
@@ -497,6 +497,15 @@ it.skipIf(!connectionString)(
 );
 
 async function checkConcurrentAdmission(pool: Pool) {
+  const boundary = await pool.query(
+    `
+    SELECT (t AT TIME ZONE $1)::date::text AS day
+    FROM (VALUES ('2026-12-31 15:59:59.999+00'::timestamptz),
+                 ('2026-12-31 16:00:00+00'::timestamptz)) AS instants(t)
+    ORDER BY t`,
+    [demoTimeZone],
+  );
+  expect(boundary.rows).toEqual([{ day: '2026-12-31' }, { day: '2027-01-01' }]);
   const used = async () =>
     Number(
       (
@@ -507,7 +516,7 @@ async function checkConcurrentAdmission(pool: Pool) {
     );
   const daily = async () => {
     const { rows } = await pool.query(
-      "SELECT requests FROM guardian_demo.daily_usage WHERE day=(now() AT TIME ZONE 'UTC')::date",
+      "SELECT requests FROM guardian_demo.daily_usage WHERE day=(now() AT TIME ZONE 'Asia/Shanghai')::date",
     );
     return Number(rows[0]?.requests ?? 0);
   };
@@ -525,7 +534,7 @@ async function checkConcurrentAdmission(pool: Pool) {
   const allowed = results.filter((r) => r.status === 'fulfilled');
   expect(allowed).toHaveLength(1);
   for (const r of results)
-    if (r.status === 'rejected') expect(r.reason).toMatchObject({ code: 'DEMO_LIMIT' });
+    if (r.status === 'rejected') expect(r.reason).toMatchObject({ code: 'DEMO_BUDGET_LIMIT' });
   const settle = allowed[0]!.value;
   const reserved = await used();
   expect(reserved).toBeGreaterThan(before);
@@ -537,16 +546,16 @@ async function checkConcurrentAdmission(pool: Pool) {
   expect(await daily()).toBe(initial);
 
   // Both deployments share the last daily slot, even with a local scope in their env.
-  const deployed = { ...env, VERCEL_ENV: 'production' };
+  const deployed = { ...env, DEMO_BUDGET_USD: '25', VERCEL_ENV: 'production' };
   const last = await Promise.allSettled(
     ['production', 'preview'].map((VERCEL_ENV) =>
-      reserveInference({ ...env, VERCEL_ENV }, request, pool),
+      reserveInference({ ...deployed, VERCEL_ENV }, request, pool),
     ),
   );
   expect(last.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
   for (const result of last) {
     if (result.status === 'fulfilled') await result.value({ input_tokens: 100, output_tokens: 1 });
-    else expect(result.reason).toMatchObject({ code: 'DEMO_LIMIT' });
+    else expect(result.reason).toMatchObject({ code: 'DEMO_DAILY_LIMIT' });
   }
   expect(await daily()).toBe(initial + 1);
   for (const scope of ['development', 'eval']) {
@@ -554,7 +563,13 @@ async function checkConcurrentAdmission(pool: Pool) {
     await bill({ input_tokens: 100, output_tokens: 1 });
   }
   await expect(reserveInference(deployed, request, pool)).rejects.toMatchObject({
-    code: 'DEMO_LIMIT',
+    code: 'DEMO_DAILY_LIMIT',
+  });
+  // A new day cannot resolve an exhausted cumulative budget.
+  await expect(
+    reserveInference({ ...deployed, DEMO_BUDGET_USD: '0.000001' }, request, pool),
+  ).rejects.toMatchObject({
+    code: 'DEMO_BUDGET_LIMIT',
   });
   expect(await daily()).toBe(initial + 1);
   expect(await used()).toBe(before + 4 * 210_000);

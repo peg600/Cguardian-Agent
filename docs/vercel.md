@@ -62,7 +62,7 @@ pnpm demo:setup
 - `research_answer` 按子问题和证据生成完整回答，`research_check` 复核结论。二者使用 `OPENAI_CHAT_MODEL`。发现缺漏或引用不符时在剩余时间内最多修订一次，无法核实时退回已查到的资料。日志 `research.delivery` 只记录状态、计数和生成复核阶段的耗时。`referenceFailures` 与 `reviewFailures` 分别累计程序核验、模型复核未通过的轮数，`calculations` 表示生成的候选算式数，实际采用情况需看答复。多轮核对增加延迟和费用，一次发问可能消耗多次模型额度。
 - 向量模型固定为 `text-embedding-3-small`，维数 1024。知识检索先按资料类别召回，通过余弦相似度和中文相邻双字命中排序，过滤适用范围与有效期。每次返回至多 10 条片段。小规模演示图录按作者、编号或题名等条件取最多 20 件候选，日程每个目标最多取 40 条候选。超出样本规模需要另测召回率。
 - 默认每个活跃函数实例最多 3 个独立领取任务的 Worker，可用 `WORKER_CONCURRENCY` 调至 1 至 6。请求入队后通过 `waitUntil` 在本次调用时限内消费，PostgreSQL 租约协调跨实例并发。会话 SSE 在连接期轮询已提交事件，空闲约 12 秒后释放。函数中断时，下一次有效入队或活跃会话读取可以再次唤醒调度。没有持续运行的后台进程，也没有无人访问时定时恢复的保证。
-- `DEMO_DAILY_LIMIT` 默认 100，仅对发布环境（demo）按 UTC 日累计 GPT 和向量请求，重试也计次。Vercel Preview、Production 和 `NODE_ENV=production` 强制使用 demo。同库部署共享次数。本机开发、建库（development）和评测（eval）不占用每日次数，用量仍计入分项和总费用预算。本地可设 `DEMO_BUDGET_SCOPE=demo` 复现发布限制。
+- `DEMO_DAILY_LIMIT` 默认 300，仅对发布环境（demo）按北京时间（`Asia/Shanghai`）每天 00:00 刷新。每次 GPT 调用、向量请求和重试分别计次，一次提问可能消耗多次额度。Vercel Preview、Production 和 `NODE_ENV=production` 强制使用 demo。同库部署共享次数。本机开发、建库（development）和评测（eval）不占用每日次数，用量仍计入分项和总费用预算。本地可设 `DEMO_BUDGET_SCOPE=demo` 复现发布限制。
 - 403 先核对浏览器来源与 `WEB_ORIGIN`。持续 503 检查两个连接串是否匹配、迁移和向量是否已初始化。能查目录但不能回答时检查 OpenAI 权限、可用额度与当天请求数。排障只记录操作名、状态和耗时，不复制连接串或访客原文。
 - 云端演示中的专场金额仅适用于该演示专场。通用参拍指南可展开查看来源，实际办理请核对最新公告。演示复用多 Agent 图、表单确认和版本检查。RAGFlow、Elasticsearch、本地推理服务和 OCR 发布流水线保留在独立开发路径。这里没有接通真实预约、支付或客户系统。
 
@@ -77,6 +77,8 @@ Vercel 运行日志中的 `planner.context` 与可选的 Langfuse 同名记录�
 执行 `pnpm demo:usage` 可按用途、模型和操作查看请求数、输入输出 token、推理 token、估算费用、待结算预留及平均时延。账本保存在 `guardian_demo.inference_usage`，不保存提问、提示词或模型回答。当前按 [OpenAI 标准短上下文单价](https://developers.openai.com/api/docs/pricing) 估算，区分缓存读取、写入和非缓存输入。推理 token 已含在输出中。价格变更时需更新 [计费表](../apps/api/src/cloud/budget.ts)。
 
 同一数据库累计上限为 25 美元，`DEMO_BUDGET_USD` 可调低。本机开发与建库使用 development（5 美元），`pnpm demo:eval` 使用 eval（5 美元），Vercel 使用 demo（15 美元）。三个分项独立，不按日清零。换库、复制分支或从其他程序调用同一密钥时，账本不会跨库汇总。
+
+每日次数用完时，聊天框会提示下次刷新时间。累计预算不足时，聊天框会提示联系管理员。两项同时受限时优先提示累计预算不足，因为等到零点也无法恢复。可用 `pnpm demo:usage` 查看北京时间当日的计数和累计费用。每日计数按日期分行保存，跨日后新请求使用新日期，取消尚未发出的请求时按原预留日期退回次数，无需定时清表。
 
 请求前在短事务里检查分项与合计余额，发布环境同时检查每日次数。按请求字节数、额外开销、较高的缓存写入费率和输出上限预留。模型请求在事务外执行。收到完整用量后按返回值结算，断线或用量异常时继续占用预留。接近限额时可能提前拒绝请求。该保护仅覆盖本应用接入账本的调用，实际费用以供应商账单为准。
 
