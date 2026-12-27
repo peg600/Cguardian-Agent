@@ -222,6 +222,7 @@ describe('agent-v2 form interrupts with real LangGraph MemorySaver', () => {
     expect(vi.mocked(model.generate).mock.calls.map(([name]) => name)).toEqual([
       'customer_plan',
       'customer_plan',
+      'customer_response',
     ]);
     expect(forms.ensure).not.toHaveBeenCalled();
   });

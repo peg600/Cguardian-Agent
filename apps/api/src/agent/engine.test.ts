@@ -206,7 +206,10 @@ describe('LangGraph plan and checkpointed execution (no services)', () => {
     expect(result).toMatchObject({ answer: '演示回答', sources: [{ id: 'chunk' }] });
     expect(retrieve).toHaveBeenCalledOnce();
     expect(rank).toHaveBeenCalledOnce();
-    expect(generate.mock.calls.map(([name]) => name)).toEqual(['grounded_answer_fast']);
+    expect(generate.mock.calls.map(([name]) => name)).toEqual([
+      'grounded_answer_fast',
+      'customer_response',
+    ]);
     expect(emit.mock.calls).toEqual([
       [expect.objectContaining({ type: 'task.started', taskType: 'knowledge' })],
       [expect.objectContaining({ type: 'task.completed' })],
@@ -233,7 +236,17 @@ describe('LangGraph plan and checkpointed execution (no services)', () => {
       sources: [],
       feedback: 'feedback',
     });
-    expect(generate).toHaveBeenCalledOnce();
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(generate).toHaveBeenLastCalledWith(
+      'customer_response',
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        evidence: [expect.objectContaining({ text: '本次知识查询暂不可用，请稍后重试。' })],
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
     expect(emit.mock.calls.map(([event]) => event)).not.toContainEqual(
       expect.objectContaining({ type: 'answer.preview' }),
     );
@@ -261,13 +274,19 @@ describe('LangGraph plan and checkpointed execution (no services)', () => {
     });
     await expect(engine.execute(input, { signal: signal(), emit })).resolves.toEqual(completed);
     expect(rank).toHaveBeenCalledOnce();
-    expect(generate.mock.calls.map(([name]) => name)).toEqual(['customer_plan', 'grounded_answer']);
+    expect(generate.mock.calls.map(([name]) => name)).toEqual([
+      'customer_plan',
+      'grounded_answer',
+      'customer_response',
+    ]);
   });
 
   it('uses the planner even for previously hard-coded catalogue questions', async () => {
     const planned = [{}, { city: '北京', category: 'painting' }];
     const structured: StructuredModel = {
-      async generate<T>(_name: string, schema: z.ZodType<T>) {
+      async generate<T>(name: string, schema: z.ZodType<T>) {
+        if (name === 'customer_response')
+          return schema.parse({ opening: '', closing: '', followUp: '要看看其他品类吗？' });
         return schema.parse({
           tasks: [
             {
@@ -326,7 +345,9 @@ describe('LangGraph plan and checkpointed execution (no services)', () => {
     ]);
     expect(generate.mock.calls.map(([name]) => name)).toEqual([
       'customer_plan_v2',
+      'customer_response',
       'customer_plan_v2',
+      'customer_response',
     ]);
     expect(retrieve).not.toHaveBeenCalled();
   });
@@ -509,8 +530,11 @@ describe('LangGraph plan and checkpointed execution (no services)', () => {
       engine.execute({ ...migrated, executionMode: 'standard' }, options),
     ).rejects.toMatchObject({ code: 'CHECKPOINT_INVALID' });
     await expect(engine.execute(migrated, options)).resolves.toMatchObject({ answer: '演示回答' });
-    expect(reserve.mock.calls.map(([kind]) => kind)).toEqual(['tool', 'model']);
-    expect(generate.mock.calls.map(([name]) => name)).toEqual(['grounded_answer']);
+    expect(reserve.mock.calls.map(([kind]) => kind)).toEqual(['tool', 'model', 'model']);
+    expect(generate.mock.calls.map(([name]) => name)).toEqual([
+      'grounded_answer',
+      'customer_response',
+    ]);
   });
 
   it('charges a replayed execute node after checkpoint recovery against the same budget', async () => {

@@ -58,7 +58,7 @@ export async function answerAuctions(
     (!historical &&
       args.intent !== 'session_detail' &&
       !args.status &&
-      (args.remaining ?? /还有|剩余|剩下|接下来|近期|最近/u.test(task.question)));
+      (args.remaining ?? /还有|剩余|剩下|没结束|未结束|接下来|近期|最近/u.test(task.question)));
   const { data, total } = await bounded(signal, timeout, async () => {
     if (
       !eventId &&
@@ -127,6 +127,9 @@ export async function answerAuctions(
       }),
     rows: data.map((s) => ({
       startsAt: s.startsAt,
+      title: auctionTitle(s),
+      city: s.city,
+      ...(s.hall && { hall: auctionPlace(s.hall, s.isDemo) }),
       text: [
         `${auctionTitle(s)} · ${auctionStatusLabels[s.status]}`,
         auctionTime(s.startsAt, s.endsAt),

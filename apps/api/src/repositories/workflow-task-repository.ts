@@ -8,6 +8,7 @@ import {
   type DependencyRequest,
 } from '../agent/synthesis.js';
 import { historySnapshotSchema } from '../agent/conversation-memory.js';
+import type { ResponseDraft, ResponseWriter } from '../agent/customer-response.js';
 import { composeAnswer } from '../agent/answer-composer.js';
 import { permitVersionedDispatch } from './workflow-handoff.js';
 import { currentEvidence, newChoices } from './query-choices.js';
@@ -105,9 +106,20 @@ function displayable(row: Row) {
     (row.plan.type === 'consultation' && !!row.result && row.status !== 'cancelled')
   );
 }
+function skipCondition(row: Row, byId: Map<string, Row>) {
+  const when = row.plan.runWhen;
+  if (
+    row.status !== 'queued' ||
+    !when ||
+    !row.plan.dependsOn.every((id) => byId.get(id)?.status === 'succeeded')
+  )
+    return;
+  if (!conditionMet(row.plan, byId.get(when.task)?.result)) return when;
+}
 const failureText = '这项问题暂时无法回答。';
 const blockedText = '这项问题所依赖的任务未能完成。';
-function aggregate(items: Row[]): AgentAnswer {
+type Delivery = { results: AgentAnswer[]; answer: AgentAnswer };
+function aggregate(items: Row[], delivery?: Delivery): AgentAnswer {
   const results = items.map<AgentAnswer>(
     (r) =>
       r.result ?? {
@@ -120,6 +132,8 @@ function aggregate(items: Row[]): AgentAnswer {
         feedback: 'feedback',
       },
   );
+  // Evidence may have changed or been retracted during generation.
+  if (delivery && isDeepStrictEqual(results, delivery.results)) return delivery.answer;
   return composeAnswer(results);
 }
 function descendants(items: Row[], initial: string[], accept: (task: Row) => boolean) {
@@ -180,6 +194,7 @@ export async function publishTaskProgress(
   now: Date,
   items?: Row[],
   retryStarted = false,
+  delivery?: Delivery,
 ) {
   const ordered = items ?? (await rows(client, id));
   const waiting = ordered.filter((t) => t.status === 'waiting_input').map((t) => t.task_id);
@@ -217,7 +232,7 @@ export async function publishTaskProgress(
   });
   const visible = await previouslyPublished(client, id, projected);
   async function preview(taskId: string | null) {
-    const answer = aggregate(visible);
+    const answer = aggregate(visible, delivery);
     await workflowEvent(
       client,
       id,
@@ -274,6 +289,7 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
     now: Date,
     timeout = false,
     retryStarted = false,
+    delivery?: Delivery,
   ) {
     const items = await rows(client, run.id);
     if (!items.length) return;
@@ -299,21 +315,15 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
     // Resolve a conditional leaf under the same parent lock as its final
     // prerequisite. A technical failure remains blocked and can be retried.
     for (const row of items) {
-      const when = row.plan.runWhen;
-      if (
-        row.status !== 'queued' ||
-        !when ||
-        !row.plan.dependsOn.every((id) => byId.get(id)?.status === 'succeeded')
-      )
-        continue;
-      if (conditionMet(row.plan, byId.get(when.task)?.result)) continue;
+      const when = skipCondition(row, byId);
+      if (!when) continue;
       await client.query(
         "UPDATE app.workflow_tasks SET status='skipped',response_deadline_at=NULL,result=$3::jsonb WHERE run_id=$1 AND task_id=$2",
         [run.id, row.task_id, JSON.stringify({ reason: 'condition_not_met', task: when.task })],
       );
       row.status = 'skipped';
     }
-    const visible = await publishTaskProgress(client, run.id, now, items, retryStarted);
+    const visible = await publishTaskProgress(client, run.id, now, items, retryStarted, delivery);
     if (!items.every(terminal)) {
       // The form's interrupt is managed exclusively by FormRepository. Wait
       // for independent work to settle before freeing the conversation slot.
@@ -369,7 +379,7 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
           };
       }
     }
-    await finalize(client, run.id, run.conversation_id, aggregate(visible), now, failure);
+    await finalize(client, run.id, run.conversation_id, aggregate(visible, delivery), now, failure);
   }
   async function recordFailure(
     client: PoolClient,
@@ -863,7 +873,14 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
   function requestScope(id: string, taskId: string, token: string, now: Date) {
     return requestDependency(id, taskId, token, sessionRequest, now);
   }
-  function completeTask(id: string, taskId: string, token: string, answer: AgentAnswer, now: Date) {
+  async function completeTask(
+    id: string,
+    taskId: string,
+    token: string,
+    answer: AgentAnswer,
+    started: Date,
+    writer?: ResponseWriter,
+  ) {
     const proof = 'synthesisChoices' in answer ? synthesisReplySchema.parse(answer) : undefined;
     const parsed = taskAnswerSchema.parse(
       proof
@@ -874,79 +891,110 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
           }
         : answer,
     );
-    return fenced(id, taskId, token, now, async (client, run, row) => {
-      if ((row.plan.type === 'synthesis') !== !!proof)
-        throw Error('Missing or unexpected synthesis decision');
-      if (proof) {
-        const upstream = await rows(client, id);
-        const inputs = row.plan.dependsOn.map((dep) => {
-          const source = upstream.find((t) => t.task_id === dep && t.status === 'succeeded');
-          if (!source?.result) throw Error('Missing synthesis input');
-          return { ...source.result, question: source.plan.question, taskId: source.task_id };
-        });
-        const expected = synthesize(row.plan, inputs, proof.synthesisChoices);
-        if (!isDeepStrictEqual(expected, proof)) throw Error('Unverified synthesis result');
-      }
-      const domain =
-        row.plan.schemaVersion === 2 && ['auction', 'knowledge'].includes(row.plan.type);
-      if (
-        domain !== 'schemaVersion' in parsed ||
-        ('schemaVersion' in parsed &&
-          (parsed.taskId !== taskId ||
-            (row.plan.type === 'knowledge'
-              ? parsed.data.kind !== 'policy'
-              : row.plan.arguments.intent === 'events'
-                ? parsed.data.kind !== 'event_list'
-                : parsed.data.kind !== 'session_list' &&
-                  !(
-                    (row.plan.arguments.eventQuery || row.plan.arguments.currentEvent) &&
-                    parsed.data.kind === 'event_list' &&
-                    (parsed.outcome === 'need_clarification' || parsed.outcome === 'no_match')
-                  ))))
-      )
-        throw new Error('Task result does not match its plan');
-      if ('schemaVersion' in parsed && parsed.data.kind === 'policy') {
-        const bindings = row.plan.bindings ?? [];
-        const upstream = bindings.length ? await rows(client, id) : [];
+    // Serialize the decision about which worker has the last result. Keep
+    // that task leased while writing, without holding a transaction over HTTP.
+    const settle = (now: Date, delivery?: Delivery) =>
+      fenced<boolean | ResponseDraft>(id, taskId, token, now, async (client, run, row) => {
+        if ((row.plan.type === 'synthesis') !== !!proof)
+          throw Error('Missing or unexpected synthesis decision');
+        if (proof) {
+          const upstream = await rows(client, id);
+          const inputs = row.plan.dependsOn.map((dep) => {
+            const source = upstream.find((t) => t.task_id === dep && t.status === 'succeeded');
+            if (!source?.result) throw Error('Missing synthesis input');
+            return { ...source.result, question: source.plan.question, taskId: source.task_id };
+          });
+          const expected = synthesize(row.plan, inputs, proof.synthesisChoices);
+          if (!isDeepStrictEqual(expected, proof)) throw Error('Unverified synthesis result');
+        }
+        const domain =
+          row.plan.schemaVersion === 2 && ['auction', 'knowledge'].includes(row.plan.type);
         if (
-          !matchesPolicyScopes(
-            parsed.data,
-            bindings,
-            (key) => upstream.find((t) => t.task_id === key && t.status === 'succeeded')?.result,
-          )
+          domain !== 'schemaVersion' in parsed ||
+          ('schemaVersion' in parsed &&
+            (parsed.taskId !== taskId ||
+              (row.plan.type === 'knowledge'
+                ? parsed.data.kind !== 'policy'
+                : row.plan.arguments.intent === 'events'
+                  ? parsed.data.kind !== 'event_list'
+                  : parsed.data.kind !== 'session_list' &&
+                    !(
+                      (row.plan.arguments.eventQuery || row.plan.arguments.currentEvent) &&
+                      parsed.data.kind === 'event_list' &&
+                      (parsed.outcome === 'need_clarification' || parsed.outcome === 'no_match')
+                    ))))
         )
-          throw new Error('Policy scope does not match its dependencies');
-      }
-      const choice = newChoices(id, row.plan, parsed, row.choice_version + 1, now);
-      if (choice && row.plan.visibility === 'internal') {
-        const target = (await rows(client, id)).find(
-          (t) =>
-            t.plan.visibility !== 'internal' &&
-            ['knowledge', 'synthesis'].includes(t.plan.type) &&
-            t.plan.dependsOn.includes(taskId),
+          throw new Error('Task result does not match its plan');
+        if ('schemaVersion' in parsed && parsed.data.kind === 'policy') {
+          const bindings = row.plan.bindings ?? [];
+          const upstream = bindings.length ? await rows(client, id) : [];
+          if (
+            !matchesPolicyScopes(
+              parsed.data,
+              bindings,
+              (key) => upstream.find((t) => t.task_id === key && t.status === 'succeeded')?.result,
+            )
+          )
+            throw new Error('Policy scope does not match its dependencies');
+        }
+        const choice = newChoices(id, row.plan, parsed, row.choice_version + 1, now);
+        if (writer && !delivery && !choice && row.plan.type !== 'consultation' && userFacing(row)) {
+          const items = await rows(client, id);
+          const byId = new Map(items.map((t) => [t.task_id, t]));
+          const last = byId.get(taskId)!;
+          last.result = parsed;
+          last.status = 'succeeded';
+          // Match resolve() without committing the conditional skip ahead of its prerequisite.
+          for (const t of items) if (skipCondition(t, byId)) t.status = 'skipped';
+          if (
+            items.every(
+              (t) =>
+                t.status === 'skipped' ||
+                (t.status === 'succeeded' && t.plan.type !== 'consultation'),
+            )
+          ) {
+            await guardEvidence(client, items);
+            const visible = await previouslyPublished(client, id, items);
+            if (!visible.includes(last)) visible.push(last);
+            if (visible.every((t) => t.result && 'answer' in t.result)) {
+              return { question: run.input, results: visible.map((t) => t.result!) };
+            }
+          }
+        }
+        if (choice && row.plan.visibility === 'internal') {
+          const target = (await rows(client, id)).find(
+            (t) =>
+              t.plan.visibility !== 'internal' &&
+              ['knowledge', 'synthesis'].includes(t.plan.type) &&
+              t.plan.dependsOn.includes(taskId),
+          );
+          choice.question = target?.plan.question ?? '请选择要查询的拍卖场次';
+        }
+        await client.query(
+          "UPDATE app.workflow_tasks SET status=CASE WHEN $4::jsonb IS NULL THEN 'succeeded' ELSE 'waiting_input' END, result=$3::jsonb,published=false,lease_token=NULL,lease_until=NULL,response_deadline_at=NULL,clarification=$4::jsonb,choice_version=choice_version+1 WHERE run_id=$1 AND task_id=$2",
+          [id, taskId, JSON.stringify(parsed), choice ? JSON.stringify(choice) : null],
         );
-        choice.question = target?.plan.question ?? '请选择要查询的拍卖场次';
-      }
-      await client.query(
-        "UPDATE app.workflow_tasks SET status=CASE WHEN $4::jsonb IS NULL THEN 'succeeded' ELSE 'waiting_input' END, result=$3::jsonb,published=false,lease_token=NULL,lease_until=NULL,response_deadline_at=NULL,clarification=$4::jsonb,choice_version=choice_version+1 WHERE run_id=$1 AND task_id=$2",
-        [id, taskId, JSON.stringify(parsed), choice ? JSON.stringify(choice) : null],
-      );
-      if (row.plan.type === 'consultation' && run.pending_resume != null)
-        await client.query('UPDATE app.workflow_runs SET pending_resume=NULL WHERE id=$1', [id]);
-      if (!choice)
-        await workflowEvent(
-          client,
-          id,
-          {
-            type: 'task.completed',
-            taskId: row.plan.visibility === 'internal' ? null : taskId,
-            message: '这项问题已处理。',
-          },
-          now,
-        );
-      await resolve(client, run, now);
-      return true;
-    });
+        if (row.plan.type === 'consultation' && run.pending_resume != null)
+          await client.query('UPDATE app.workflow_runs SET pending_resume=NULL WHERE id=$1', [id]);
+        if (!choice)
+          await workflowEvent(
+            client,
+            id,
+            {
+              type: 'task.completed',
+              taskId: row.plan.visibility === 'internal' ? null : taskId,
+              message: '这项问题已处理。',
+            },
+            now,
+          );
+        await resolve(client, run, now, false, false, delivery);
+        return true;
+      });
+    const draft = await settle(started);
+    if (typeof draft === 'boolean') return draft;
+    const response = await writer!.write(draft);
+    // Recheck the lease, deadline, evidence and visible order before publication.
+    return (await settle(writer!.now(), { results: draft.results, answer: response })) === true;
   }
   function failTask(
     id: string,

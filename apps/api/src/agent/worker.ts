@@ -315,6 +315,9 @@ export function createWorkflowWorker(
               run.leaseToken,
               answer,
               now(),
+              engine.writeResponse
+                ? { now, write: (draft) => engine.writeResponse!(draft, execution) }
+                : undefined,
             );
             wake();
           } else {

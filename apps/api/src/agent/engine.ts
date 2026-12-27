@@ -19,7 +19,8 @@ import {
 import { AgentError, bounded, checkAbort, integerSetting } from './errors.js';
 import { TaskPlanDispatched, type AgentAnswer, type AgentEngine } from './ports.js';
 import { meteredTool, supervisorModel } from './online-runtime.js';
-import { preferenceReply } from './preferences.js';
+import { customerResponse } from './customer-response.js';
+import { asksForPreferredSessions, preferenceReply } from './preferences.js';
 import { redactContacts } from '../tools/contact-text.js';
 import { executeReadTask } from './read-task.js';
 import { executeAgentGraph } from './form-engine.js';
@@ -39,7 +40,8 @@ export type EngineDependencies = {
   validateModel?: () => void;
 };
 
-type TaskEngine = AgentEngine & Required<Pick<AgentEngine, 'executeTask' | 'executeConsultation'>>;
+type TaskEngine = AgentEngine &
+  Required<Pick<AgentEngine, 'executeTask' | 'executeConsultation' | 'writeResponse'>>;
 
 // The local desk and tests supply in-memory ports. The service factory below uses PostgreSQL.
 export function createCheckpointedEngine(deps: EngineDependencies): TaskEngine {
@@ -55,7 +57,12 @@ export function createCheckpointedEngine(deps: EngineDependencies): TaskEngine {
       if (!input.resume && (!input.checkpointId || input.chatFollowUp)) {
         if (input.memory) {
           const answer = preferenceReply(input.memory.preferences, redactContacts(input.input));
-          if (answer && !(await deps.checkpointer.getTuple(config))) return { answer, sources: [] };
+          if (answer && !(await deps.checkpointer.getTuple(config))) {
+            const result = { answer, sources: [] };
+            return asksForPreferredSessions(input.input)
+              ? customerResponse(deps.model, { question: input.input, results: [result] }, options)
+              : result;
+          }
         }
         const faq = deps.findReviewedFaq
           ? await meteredTool(options, 'reviewed_faq', signal, (s) =>
@@ -96,11 +103,16 @@ export function createCheckpointedEngine(deps: EngineDependencies): TaskEngine {
             throw new AgentError('CHAT_QUESTION_FAILED', '这次没有查到结果，可以重试回答。');
           await emit({ type: 'task.completed', message: '本项查询处理结束。', taskId });
           checkAbort(signal);
-          return result;
+          return faq
+            ? result
+            : customerResponse(deps.model, { question: input.input, results: [result] }, options);
         }
       }
       deps.validateModel?.();
       return executeAgentGraph(deps, input, options);
+    },
+    writeResponse(draft, options) {
+      return customerResponse(deps.model, draft, options);
     },
     executeTask(task, dependencies, options) {
       return executeReadTask(deps, task, dependencies, options);
@@ -241,6 +253,9 @@ export function createAgentEngine(
       return withCheckpointLock(input.runId, options.signal, (active) =>
         active.execute(input, options),
       );
+    },
+    writeResponse(draft, options) {
+      return getEngine().writeResponse(draft, options);
     },
     executeTask(task, dependencies, options) {
       return getEngine().executeTask(task, dependencies, options);

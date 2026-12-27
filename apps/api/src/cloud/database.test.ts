@@ -38,6 +38,9 @@ it.skipIf(!connectionString)(
       jobs.add(job);
     });
     const operations: string[] = [];
+    const opening = '我帮您整理了相关信息。';
+    const responseCalls = () => operations.filter((name) => name === 'customer_response').length;
+    let malformedResponse = false;
     const plans: {
       question: string;
       history: unknown[];
@@ -59,17 +62,25 @@ it.skipIf(!connectionString)(
       const data = JSON.parse(request.input);
       if (name === 'customer_plan_v2') plans.push(data);
       const output =
-        name === 'knowledge_ranking'
-          ? { ids: data.candidates.map((c: { id: string }) => c.id) }
-          : name === 'policy_evidence_layout'
-            ? {
-                mode: 'combine',
-                selected: data.evidence.flatMap((e: { sentences: { id: number }[] }) =>
-                  e.sentences.map((s) => s.id),
-                ),
-                followUp: 'none',
+        name === 'customer_response'
+          ? malformedResponse
+            ? { opening: 42 }
+            : {
+                opening: opening + (data.facts.overview ? '{{overview}}。' : ''),
+                closing: data.facts.match ? '{{match}}。' : '',
+                followUp: '',
               }
-            : await localModel.generate(name, z.unknown(), '', data, signal);
+          : name === 'knowledge_ranking'
+            ? { ids: data.candidates.map((c: { id: string }) => c.id) }
+            : name === 'policy_evidence_layout'
+              ? {
+                  mode: 'combine',
+                  selected: data.evidence.flatMap((e: { sentences: { id: number }[] }) =>
+                    e.sentences.map((s) => s.id),
+                  ),
+                  followUp: 'none',
+                }
+              : await localModel.generate(name, z.unknown(), '', data, signal);
       return Response.json({
         status: 'completed',
         usage: {
@@ -183,6 +194,7 @@ it.skipIf(!connectionString)(
         ['《溪山小景》画了几尾鱼？', '游鱼四尾'],
         ['委托他人代领拍品需要哪些材料？', '提货授权书'],
       ] as const) {
+        const beforeResponse = responseCalls();
         const session = await post('/api/conversations', { clientConversationId: randomUUID() });
         const { data } = createConversationResponseSchema.parse(session.json());
         const path = '/api/conversations/' + data.id;
@@ -201,6 +213,14 @@ it.skipIf(!connectionString)(
         expect(stream.body).toContain('run.completed');
         const history = await app.inject({ url: path + '/messages', headers });
         expect(history.body).toContain(expected);
+        if (
+          content.includes('有无书画') ||
+          content.includes('保证金是多少') ||
+          content.includes('委托他人代领')
+        ) {
+          expect(responseCalls() - beforeResponse).toBe(1);
+          expect(history.json().data.at(-1).content).toContain(opening);
+        }
         if (content.includes('有无书画')) {
           const answer = history.json().data.at(-1).content;
           expect(answer.match(/专场安排/g)).toHaveLength(1);
@@ -254,7 +274,82 @@ it.skipIf(!connectionString)(
         await Promise.all(jobs);
         const run = await app.inject({ url: '/api/runs/' + runId, headers });
         expect(run.json().data.status, run.body).toBe('completed');
+        return runId;
       };
+      const lastAnswer = async (path: string): Promise<string> => {
+        const response = await app.inject({ url: path, headers });
+        expect(response.statusCode, response.body).toBe(200);
+        const last = response.json().data.at(-1);
+        expect(last.role).toBe('assistant');
+        return last.content;
+      };
+
+      // Fix just the clock at the end of the porcelain session. Worker heartbeats use real timers.
+      const porcelain = await pool.query<{ ends_at: Date }>(
+        "SELECT ends_at FROM app.auctions WHERE id='demo-session-autumn-porcelain'",
+      );
+      vi.useFakeTimers({ toFake: ['Date'], now: porcelain.rows[0]!.ends_at });
+      try {
+        const path = await newChat();
+        const calls = responseCalls();
+        const runId = await send(path, '北京的这场还有哪些没结束的拍场，有中国书画的吗');
+        const completed = await pool.query(
+          "SELECT task_id FROM app.workflow_tasks WHERE run_id=$1 AND status='succeeded' AND plan->>'type'='auction'",
+          [runId],
+        );
+        expect(completed.rows).toHaveLength(2);
+        expect(responseCalls() - calls).toBe(1);
+        const answer = await lastAnswer(path);
+        expect(answer.split(opening)).toHaveLength(2);
+        expect(answer.match(/专场安排/gu)).toHaveLength(1);
+        expect(answer.match(/^\d+\. /gmu)).toEqual(['1. ', '2. ', '3. ', '4. ', '5. ']);
+        expect(answer).not.toMatch(/器物新赏|已结束|匹配专场|第.*页/u);
+        expect(answer).toContain('时代色彩');
+        const prose = answer
+          .split('\n')
+          .filter((line) => !/^\d+\. /u.test(line))
+          .join('\n');
+        expect(prose).toContain('中国书画');
+        expect(prose).toContain('墨韵清赏');
+        const listing =
+          /^2\. 墨韵清赏——中国书画 · 即将开始\n([^\n]+)\n北京 · 艺术中心 · A 厅$/mu.exec(answer);
+        expect(listing?.[1]).toMatch(/10:00.*13:00/u);
+        await send(path, '第二场详情');
+        const detail = await lastAnswer(path);
+        expect(detail).toContain('墨韵清赏');
+        expect(detail).toContain(listing![1]);
+        expect(detail).toContain('A 厅');
+        expect(detail).not.toContain('专场安排');
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const conditional = await newChat();
+      const beforeConditional = responseCalls();
+      const resolved = await send(conditional, '墨韵清赏专场的保证金是多少？查不到就帮我预约咨询');
+      const skipped = await pool.query(
+        "SELECT status FROM app.workflow_tasks WHERE run_id=$1 AND plan->>'type'='consultation'",
+        [resolved],
+      );
+      expect(skipped.rows).toEqual([{ status: 'skipped' }]);
+      expect(responseCalls() - beforeConditional).toBe(1);
+      expect(await lastAnswer(conditional)).toContain('2300');
+
+      const fallbackChat = await newChat();
+      await send(fallbackChat, '我只考虑北京的拍卖会，主要喜欢书画。');
+      const beforeFallback = responseCalls();
+      malformedResponse = true;
+      try {
+        await send(fallbackChat, '按我的偏好推荐专场');
+      } finally {
+        malformedResponse = false;
+      }
+      expect(responseCalls()).toBeGreaterThan(beforeFallback);
+      const facts = await lastAnswer(fallbackChat);
+      expect(facts).toContain('按北京、中国书画筛选');
+      expect(facts).toContain('墨韵清赏');
+      expect(facts).not.toContain(opening);
+
       const plan = async (path: string, question = '有哪些书画专场？') => {
         const start = plans.length;
         await send(path, question);

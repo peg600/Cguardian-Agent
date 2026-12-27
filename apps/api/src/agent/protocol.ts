@@ -34,7 +34,15 @@ const scheduleSchema = z.strictObject({
   remaining: z.boolean(),
   preferenceFilter: z.string().min(1).max(100).optional(),
   rows: z
-    .array(z.strictObject({ startsAt: z.iso.datetime({ offset: true }), text: z.string().min(1) }))
+    .array(
+      z.strictObject({
+        startsAt: z.iso.datetime({ offset: true }),
+        text: z.string().min(1),
+        title: z.string().min(1).max(300).optional(),
+        city: z.string().min(1).max(100).optional(),
+        hall: z.string().min(1).max(100).optional(),
+      }),
+    )
     .max(5),
 });
 

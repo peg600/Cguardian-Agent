@@ -17,6 +17,7 @@ import {
   TaskPlanDispatched,
   type TaskDependencyResult,
 } from './ports.js';
+import { customerResponse } from './customer-response.js';
 import { composeAnswer } from './answer-composer.js';
 import { AgentError, checkAbort } from './errors.js';
 import { recordOperation } from '../adapters/tracing.js';
@@ -439,7 +440,7 @@ export async function executeAgentGraph(
         };
       }
     })
-    .addNode('finish', (state) => {
+    .addNode('finish', async (state) => {
       checkAbort(signal);
       const results = visibleResults(state);
       if (options.onCatalogue) {
@@ -448,7 +449,17 @@ export async function executeAgentGraph(
         );
         if (catalogue.length) options.onCatalogue(catalogue);
       }
-      return { final: composeAnswer(results) };
+      // A submitted form is a receipt, never material for a model-generated reply.
+      if (
+        consultation ||
+        state.tasks.some(
+          (t) => t.type === 'consultation' && results.some((r) => r.taskId === t.taskId),
+        )
+      )
+        return { final: composeAnswer(results) };
+      return {
+        final: await customerResponse(deps.model, { question: input.input, results }, options),
+      };
     })
     .addEdge(START, 'plan')
     .addConditionalEdges('plan', route)

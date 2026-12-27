@@ -60,27 +60,46 @@ export function asSchedule(result: AgentAnswer): Schedule | undefined {
     return { ...data, schedule: data.schedule };
 }
 
+// Only resolve an ordinal from a single, complete block. A lead or a closing
+// sentence may surround it, never another numbered list.
+export function containsSchedule(content: string, schedule: string) {
+  const offset = content.indexOf(schedule);
+  if (offset < 0 || content.lastIndexOf(schedule) !== offset) return false;
+  const before = content.slice(0, offset);
+  const after = content.slice(offset + schedule.length);
+  return (
+    (!before || before.endsWith('\n\n')) &&
+    (!after || after.startsWith('\n\n')) &&
+    !/(?:^|\n)\s*\d+[.、]/u.test(before + after)
+  );
+}
+
+export function sameScheduleEvent(lists: Schedule[]) {
+  const events = new Set(
+    lists.flatMap(({ schedule, sessions }) =>
+      schedule.eventId ? [schedule.eventId] : sessions.map((s) => s.eventId),
+    ),
+  );
+  return events.size === 1;
+}
+
 // An ordinal may cross task boundaries only if one verified schedule was delivered in full.
 export function mergedSessionAt(results: AgentAnswer[], content: string, index: number) {
   const schedules = results.map(asSchedule).filter((list): list is Schedule => !!list);
-  const id = schedules[0]?.schedule.eventId;
-  if (
-    !id ||
-    schedules.length !== results.length ||
-    schedules.some((list) => list.schedule.eventId !== id)
-  )
-    return;
+  if (schedules.length !== results.length || !sameScheduleEvent(schedules)) return;
   const projected = projectSchedule(schedules);
-  if (projected.answer === content) return projected.sessions[index];
+  if (containsSchedule(content, projected.answer)) return projected.sessions[index];
 }
 
 function sectionsFor(results: AgentAnswer[]) {
+  const lists = results.map(asSchedule).filter((s) => !!s);
+  const unified = sameScheduleEvent(lists);
   const groups = new Map<string, Schedule[]>();
   const chunks: (string | Schedule[])[] = [];
   for (const result of results) {
     const data = asSchedule(result);
     if (data) {
-      const key = data.schedule.eventId ?? '';
+      const key = unified ? '' : (data.schedule.eventId ?? '');
       let group = groups.get(key);
       if (!group) {
         group = [];

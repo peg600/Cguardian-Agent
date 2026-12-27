@@ -1,4 +1,9 @@
-import { composeAnswer, asSchedule, projectSchedule } from './answer-composer.js';
+import {
+  composeAnswer,
+  asSchedule,
+  projectSchedule,
+  sameScheduleEvent,
+} from './answer-composer.js';
 import { catalogueLifetime, type LastResult } from './conversation-memory.js';
 import { domainAnswerSchema, type DomainAnswer } from './protocol.js';
 import { redactContacts } from '../tools/contact-text.js';
@@ -30,8 +35,7 @@ function selection(results: DomainAnswer[], expiresAt: number): LastResult | und
   let sessions = data.sessions;
   if (results.length > 1) {
     const lists = results.map(asSchedule).filter((list) => list !== undefined);
-    if (lists.length !== results.length || new Set(lists.map((l) => l.schedule.eventId)).size !== 1)
-      return;
+    if (lists.length !== results.length || !sameScheduleEvent(lists)) return;
     sessions = projectSchedule(lists).sessions;
   }
   return {

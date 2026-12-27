@@ -46,10 +46,8 @@ describe('local desk over HTTP and the checkpointed graph', () => {
   });
 
   it('applies declared preferences after the history window rolls over and respects clearing', async () => {
-    const generate = vi.fn(async () => {
-      throw Error('No model needed for explicit preference queries');
-    });
-    const { ask } = setup({ generate });
+    const generate = vi.spyOn(localModel, 'generate');
+    const { ask } = setup(localModel);
     const first = await ask('我只考虑北京的拍卖会，预算在十万元以内，主要喜欢书画。');
     const id = first.sessionId;
     expect(first.answer).toContain('100000 元');
@@ -62,7 +60,10 @@ describe('local desk over HTTP and the checkpointed graph', () => {
     expect((await ask('我的偏好是什么？', id)).answer).not.toContain('北京');
     expect((await ask('清空我的偏好', id)).answer).toContain('已清空');
     expect((await ask('按我的偏好推荐专场', id)).answer).toContain('哪个城市');
-    expect(generate).not.toHaveBeenCalled();
+    expect(generate.mock.calls.map(([operation]) => operation)).toEqual([
+      'customer_response',
+      'customer_response',
+    ]);
   });
   it('uses the scoped amount and never reuses it for another lot or an ambiguous request', async () => {
     const { ask } = setup();

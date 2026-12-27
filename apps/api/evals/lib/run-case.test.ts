@@ -45,6 +45,8 @@ function scripted(type: 'knowledge' | 'consultation' | 'clarify') {
               },
             ],
           });
+        case 'customer_response':
+          return schema.parse({ opening: '请参考下方说明。', closing: '', followUp: '' });
         case 'consultation_fields':
           return schema.parse({
             name: null,
@@ -77,7 +79,7 @@ describe('evaluation against the executed workflow', () => {
         chunk.documentId === 'doc-commission' ? { ...chunk, text, documentId } : chunk,
       );
       const report = await runCase(entry, model, fixtureRetriever(chunks));
-      expect(calls).toEqual(['customer_plan_v2']);
+      expect(calls).toEqual(['customer_plan_v2', 'customer_response']);
       expect(report.planTypes).toEqual(['knowledge']);
       if (failure) expect(report.failures.join()).toContain(failure);
       else expect(report.failures).toEqual([]);

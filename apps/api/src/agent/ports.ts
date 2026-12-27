@@ -6,6 +6,7 @@ import type {
   RunEventType,
   WorkflowRun,
 } from '@auction/contracts';
+import type { ResponseDraft, ResponseWriter } from './customer-response.js';
 import type { Continuation } from './continuation.js';
 import type { DependencyRequest } from './synthesis.js';
 import type { FormTask } from './form-planner.js';
@@ -126,6 +127,7 @@ export interface AgentEngine {
       onCatalogue?(answers: AgentAnswer[]): void;
     },
   ): Promise<AgentAnswer | AgentWaiting>;
+  writeResponse?(draft: ResponseDraft, options: RuntimeOptions): Promise<AgentAnswer>;
   executeTask?(
     task: FormTask,
     dependencies: TaskDependencyResult[],
@@ -216,6 +218,7 @@ export interface WorkflowRepository {
     token: string,
     answer: AgentAnswer,
     now: Date,
+    writer?: ResponseWriter,
   ): Promise<boolean>;
   failTask?(
     runId: string,

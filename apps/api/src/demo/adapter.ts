@@ -29,7 +29,14 @@ function propose(text: string) {
   const scope = name || title;
   const parts = text.split(/[？?，,。]/u).filter(Boolean);
   const currentEvent = /进行中?的(?:这场|拍卖会)/u.test(text);
-  if (!scope && !fee && currentEvent && parts.every((part) => /拍场|专场/u.test(part))) {
+  const remaining = /还[有剩]|剩余|没结束|未结束/u.test(text);
+  if (
+    !scope &&
+    !fee &&
+    (currentEvent || remaining) &&
+    /拍场|专场/u.test(text) &&
+    parts.every((part) => /拍场|专场|书画|瓷器/u.test(part))
+  ) {
     for (const [i, question] of parts.entries()) {
       const subject = auctionSubjectSchema.options.find((value) => question.includes(value));
       tasks.push({
@@ -43,7 +50,7 @@ function propose(text: string) {
           intent: 'sessions',
           currentEvent,
           city: text.match(/北京|上海|香港/u)?.[0] ?? null,
-          remaining: /还有|剩余/u.test(question),
+          remaining,
           category: question.includes('书画') ? 'painting' : null,
           subject: subject ?? null,
           recommend: question.includes('推荐'),
@@ -132,6 +139,14 @@ export const localModel: StructuredModel = {
     if (name === 'customer_plan_v2' || name === 'customer_plan') {
       const { question } = z.object({ question: z.string() }).parse(input);
       return schema.parse(propose(question));
+    }
+    if (name === 'customer_response') {
+      const { facts } = z.object({ facts: z.record(z.string(), z.string()) }).parse(input);
+      return schema.parse({
+        opening: facts.overview ? '{{overview}}。' : '我帮您整理了相关信息。',
+        closing: facts.match ? '{{match}}。' : '',
+        followUp: '',
+      });
     }
     if (name === 'consultation_fields') return schema.parse({});
     if (name === 'grounded_answer' || name === 'grounded_answer_fast') {

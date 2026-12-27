@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { MemorySaver } from '@langchain/langgraph';
 import { z } from 'zod';
 import { createCheckpointedEngine } from '../agent/engine.js';
+import { customerResponse } from '../agent/customer-response.js';
 import { compactCatalogue } from '../agent/catalogue-memory.js';
 import { recentTurns, type ConversationMemory } from '../agent/conversation-memory.js';
 import { updatePreferences } from '../agent/preferences.js';
@@ -111,6 +112,14 @@ export class Conversation {
       };
     };
     const signal = AbortSignal.timeout(45000);
+    const guide = async (question: string, answer: string, choices: string[]) => {
+      const result = await customerResponse(
+        this.provider,
+        { question, results: [{ answer, sources: [] }] },
+        { signal },
+      );
+      return reply(result.answer, [], choices);
+    };
     let active: Pending;
     let run: RunInput;
     let text = '';
@@ -131,9 +140,9 @@ export class Conversation {
       if (named.length > 1) {
         this.scope = '';
         steps.push('专场消歧');
-        return reply(
+        return guide(
+          text,
           '请一次选择一个专场，我会分别核对适用条款。',
-          [],
           named.map((n) => n + '专场' + (/保证金|押金/.test(text) ? '的保证金是多少？' : '详情')),
         );
       }
@@ -148,20 +157,20 @@ export class Conversation {
           text = this.scope + '专场，' + text;
         else {
           steps.push('缺少适用专场');
-          return reply(
+          return guide(
+            text,
             '请先选择专场。不同专场的规定可能不同。',
-            [],
             ['墨韵清赏', '玉色流光'].map((n) => n + '专场，' + text),
           );
         }
       }
       if (/^(你好|您好|您好呀|帮助|你能做什么)[！!？?。]*$/.test(text)) {
         steps.push('服务指引');
-        return reply(
-          '您好，我可以帮您查拍品和专场、核对参拍规则，或预约咨询。',
-          [],
-          ['有哪些书画专场？', '查询《溪山小景》的拍品详情', '预约咨询'],
-        );
+        return guide(text, '您好，我可以帮您查拍品和专场、核对参拍规则，或预约咨询。', [
+          '有哪些书画专场？',
+          '查询《溪山小景》的拍品详情',
+          '预约咨询',
+        ]);
       }
       run = {
         runId: randomUUID(),
