@@ -81,6 +81,21 @@ it('answers both parts around one verified list, including across scoped and cit
   ]);
   expect(compact.content).toContain('已返回2个专场');
 });
+it('avoids a second schedule heading and repeating the category after the title', async () => {
+  const filtered = example(true);
+  if (filtered.data.kind !== 'session_list') throw Error('fixture');
+  filtered.data.schedule!.rows[0]!.title = '墨韵清赏——中国书画';
+  const { answer } = await customerResponse(
+    model({ ...good, opening: '有的，{{overview}}。尚未结束的专场安排如下：' }),
+    { question, results: [example(false), filtered] },
+    { signal },
+  );
+  expect(answer).toContain('有的，嘉德秋季雅集还有');
+  expect(answer.match(/专场安排/gu)).toHaveLength(1);
+  expect(answer).toContain('第 2 场「墨韵清赏」');
+  expect(answer).toContain('在 A 厅开拍');
+});
+
 it('does not present a partial result as the complete inventory', () => {
   const page = example(false);
   if (page.data.kind !== 'session_list') throw Error('fixture');
