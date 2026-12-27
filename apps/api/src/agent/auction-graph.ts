@@ -139,7 +139,7 @@ export async function executeAuction(
   }
   if (!task.schemaVersion) return runtime.call('search_sessions', { filters: args, eventId: null });
   const eventOnly = args.intent === 'events';
-  const scoped = Boolean(args.eventQuery);
+  const scoped = Boolean(args.eventQuery || args.currentEvent);
   const answer = (text: string, data: DomainAnswer['data'], outcome: DomainAnswer['outcome']) =>
     domainAnswerSchema.parse({
       taskId: task.taskId,
@@ -151,7 +151,7 @@ export async function executeAuction(
     });
   const graph = new StateGraph(state)
     .addNode('events', async () => {
-      const q = (args.eventQuery ?? args.q)?.trim();
+      const q = (args.eventQuery ?? (eventOnly ? args.q : null))?.trim();
       const activeOnly =
         eventOnly && !q && !args.status && !args.dateFrom && !args.dateTo && !args.endedBy;
       const number = eventOnly ? (args.page ?? 1) : 1;
@@ -162,6 +162,7 @@ export async function executeAuction(
         ...(args.city && { city: args.city }),
         ...(activeOnly && { activeOnly }),
         ...(eventOnly && args.status && { status: args.status }),
+        ...(!eventOnly && args.currentEvent && { status: 'ongoing' as const }),
         ...(eventOnly && args.dateFrom && { dateFrom: args.dateFrom }),
         ...(eventOnly && args.dateTo && { dateTo: args.dateTo }),
         ...(eventOnly && args.endedBy && { endedBy: args.endedBy }),
@@ -186,7 +187,6 @@ export async function executeAuction(
         return { eventId: task.selectedEvent };
       }
       if (!eventOnly && list.total === 1) return { eventId: list.events[0]!.eventId };
-      const pages = Math.ceil(page.total / 5);
       const lines = page.data.map((e, i) =>
         [
           `${i + 1}. ${auctionTitle(e)} · ${auctionStatusLabels[e.status]}`,
@@ -196,17 +196,16 @@ export async function executeAuction(
       );
       const text = !list.total
         ? page.total
-          ? `共 ${page.total} 场，第 ${number} 页没有结果。请指定第 1 至 ${pages} 页。`
+          ? '没有更多符合条件的拍卖会。'
           : activeOnly
             ? '当前没有拍卖日程。'
-            : '没有查到符合条件的拍卖会，请核对名称、城市或日期。'
+            : !eventOnly && args.currentEvent
+              ? '当前没有符合条件的进行中拍卖会。'
+              : '没有查到符合条件的拍卖会，请核对名称、城市或日期。'
         : [
             '拍卖日程（北京时间）',
             ...lines,
-            ...(pages > 1 ? [`共 ${page.total} 场，第 ${number}/${pages} 页。`] : []),
-            list.ambiguous
-              ? '请提供拍卖会的完整名称或年份，再核对所属专场。'
-              : '想了解哪场拍卖会的专场安排？请告诉我拍卖会名称。',
+            ...(list.ambiguous ? ['请提供拍卖会的完整名称或年份，再核对所属专场。'] : []),
           ].join('\n\n');
       return { result: answer(text, list, eventOutcome(list)) };
     })

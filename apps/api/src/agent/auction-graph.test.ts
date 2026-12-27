@@ -193,7 +193,7 @@ describe('auction schedule', () => {
     await f.query({ ...empty, intent: 'events', eventQuery: args.eventQuery });
     expect(f.events.mock.calls[1]?.[0]).toEqual({ q: args.eventQuery, page: 1, pageSize: 5 });
   });
-  it('shows status and time without raw local links or redundant pagination', async () => {
+  it('shows schedule entries without raw local links, counts or paging prompts', async () => {
     const f = fixture();
     const [task] = await direct('北京最近有哪些拍卖会？');
     f.events.mockResolvedValueOnce({
@@ -221,19 +221,27 @@ describe('auction schedule', () => {
     expect(result.answer).toContain('进行中');
     expect(result.answer).toContain('即将开始');
     expect(result.answer).toContain('嘉德秋季雅集 · 进行中');
-    expect(result.answer).not.toMatch(/演示|示例|第 1\/1 页|\/events\//u);
+    expect(result.answer).not.toMatch(/演示|示例|页|共 2 场|\/events\//u);
     expect(result).toMatchObject({
       data: { events: [{ title: '嘉德秋季雅集 · 演示拍卖会' }, { title: parent.title }] },
     });
-    f.events.mockResolvedValueOnce({ data: [], total: 6, isDemo: true });
+  });
+  it('keeps counts internal when fetching subsequent schedule entries', async () => {
+    const f = fixture();
+    f.events.mockResolvedValueOnce({ data: [parent], total: 6, isDemo: false });
+    const last = await f.query({ ...empty, intent: 'events', page: 2 });
+    expect(last).toMatchObject({ data: { total: 6, events: [{ eventId: event.id }] } });
+    expect(last.answer).toContain(parent.title);
+    expect(last.answer).not.toMatch(/页|共 6 场/u);
+    f.events.mockResolvedValueOnce({ data: [], total: 6, isDemo: false });
     const missing = await f.query({ ...empty, intent: 'events', page: 3 });
     expect(f.events.mock.calls[1]?.[0]).toEqual({ page: 3, pageSize: 5, activeOnly: true });
-    expect(missing.answer).toContain('第 3 页没有结果');
+    expect(missing).toMatchObject({ outcome: 'no_match', answer: '没有更多符合条件的拍卖会。' });
   });
 });
 
 describe('auction graph', () => {
-  it('keeps event, category and Beijing date constraints on every page and reports out-of-range pages', async () => {
+  it('keeps event, category and Beijing date constraints without exposing pagination', async () => {
     const f = fixture();
     const filters = {
       intent: 'sessions' as const,
@@ -251,10 +259,12 @@ describe('auction graph', () => {
     const first = await f.query({ ...filters, page: 1 });
     const second = await f.query({ ...filters, page: 2 });
     const past = await f.query({ ...filters, page: 3 });
-    expect(first.answer).toContain('共 7 个匹配专场，第 1/2 页');
-    expect(first.answer).not.toContain('/sessions/');
-    expect(second.answer).toContain('第 6 至 7 个');
-    expect(past.answer).toContain('第 3 页没有结果');
+    for (const result of [first, second, past]) {
+      expect(result.answer).not.toMatch(/页|共 7 个|列出第|\/sessions\//u);
+    }
+    expect(first.answer).toContain(catalogue[0]!.title);
+    expect(second.answer).toContain(more[0]!.title);
+    expect(past).toMatchObject({ outcome: 'no_match' });
     expect(second).toMatchObject({
       data: { total: 7, sessions: more.map((s) => ({ sessionId: s.id })) },
     });

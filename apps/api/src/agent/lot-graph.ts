@@ -128,7 +128,10 @@ export async function executeLot(
           data: z.array(auctionSessionSchema).max(50),
           total: z.int().nonnegative(),
         }),
-        execute: (q, c) => bounded(c.signal, timeout, () => auctions.listSessions(q, now)),
+        execute: (q, c) =>
+          bounded(c.signal, timeout, () =>
+            auctions.listSessions(args.remaining ? { ...q, activeOnly: true } : q, now),
+          ),
       }),
       defineTool({
         name: 'search_lots',
@@ -213,15 +216,21 @@ export async function executeLot(
     const ids = dep.data.sessions.map((s) => s.sessionId);
     sessionIds = sessionIds ? sessionIds.filter((id) => ids.includes(id)) : ids;
   }
-  if (args.eventQuery) {
+  if (args.eventQuery || args.currentEvent) {
     const page = await runtime.call('search_events', {
       page: 1,
       pageSize: 5,
-      q: args.eventQuery,
+      ...(args.eventQuery && { q: args.eventQuery }),
+      ...(args.currentEvent && { status: 'ongoing' as const }),
       ...(args.city && { city: args.city }),
     });
     if (eventId && !page.data.some((event) => event.id === eventId)) throw changed();
-    if (!page.total) return none('没有查到指定拍卖会，请核对拍卖会名称。');
+    if (!page.total)
+      return none(
+        args.currentEvent
+          ? '当前没有符合条件的进行中拍卖会。'
+          : '没有查到指定拍卖会，请核对拍卖会名称。',
+      );
     if (!eventId && page.total > 1) {
       const data = eventListSchema.parse({
         kind: 'event_list',
@@ -257,7 +266,7 @@ export async function executeLot(
       },
     ),
   );
-  if (Object.keys(filters).length || task.selectedSession) {
+  if (Object.keys(filters).length || task.selectedSession || args.remaining) {
     const page = await runtime.call('search_sessions', {
       page: 1,
       pageSize: 50,
@@ -296,7 +305,7 @@ export async function executeLot(
   const page = args.page ?? 1;
   const offset = (page - 1) * limit;
   if (request.mode === 'detail' && page > 1)
-    return none('请先通过列表翻页确认具体拍品，再查询详情。');
+    return none('请直接用作品名或图录号查询单件拍品详情。');
   const semanticText = request.semanticText?.trim();
   const expanded =
     semanticText && /游鱼|鱼藻|水族/u.test(semanticText)
@@ -358,8 +367,7 @@ export async function executeLot(
       total: matchCount ?? matches.length,
     });
   }
-  if (!matches.length)
-    return !choose && page > 1 ? none(`第 ${page} 页没有结果，请核对页码和筛选条件。`) : none();
+  if (!matches.length) return !choose && page > 1 ? none('没有更多符合条件的拍品。') : none();
   if (choose) {
     const lot = matches[0]!;
     const ref = ids(lot);
@@ -406,10 +414,6 @@ export async function executeLot(
   const sessions: SessionRef[] = await runtime.call('get_session_detail', rows);
   const total =
     mode === 'recommend' ? null : mode === 'detail' ? 1 : (matchCount ?? offset + matches.length);
-  const pageSummary =
-    matchCount === undefined || matchCount <= limit
-      ? ''
-      : `共 ${matchCount} 件，第 ${page}/${Math.ceil(matchCount / limit)} 页，列出第 ${offset + 1} 至 ${offset + rows.length} 件。`;
   const header = detail
     ? '中国嘉德拍品详情'
     : seedLot
@@ -419,7 +423,6 @@ export async function executeLot(
         : '已收录的匹配拍品';
   const answer = [
     header,
-    ...(!detail && pageSummary ? [pageSummary] : []),
     ...rows.map((lot) => {
       const session = sessions.find(
         (s) => s.sessionId === lot.sessionId && s.eventId === lot.eventId,
@@ -434,11 +437,6 @@ export async function executeLot(
           : [`图录来源 · ${lot.sourceUrl}`]),
       ].join('\n');
     }),
-    ...(matches.length > rows.length
-      ? [`还有其他匹配结果，可继续查询第 ${page + 1} 页，或按作者、拍场、图录号缩小范围。`]
-      : detail
-        ? []
-        : ['可提供图录号，继续查询拍品详情。']),
   ].join('\n\n');
   return result(answer, {
     kind: 'session_list',

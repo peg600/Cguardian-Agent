@@ -7,6 +7,7 @@ import {
   synthesisReplySchema,
   type DependencyRequest,
 } from '../agent/synthesis.js';
+import { composeAnswer } from '../agent/answer-composer.js';
 import { permitVersionedDispatch } from './workflow-handoff.js';
 import { currentEvidence, newChoices } from './query-choices.js';
 import { randomUUID } from 'node:crypto';
@@ -14,12 +15,7 @@ import type { PoolClient } from 'pg';
 import { resumeFormSchema, runEventSchema } from '@auction/contracts';
 import { matchesPolicyScopes, taskAnswerSchema } from '../agent/protocol.js';
 export { taskAnswerSchema } from '../agent/protocol.js';
-import {
-  combinedFeedback,
-  type AgentAnswer,
-  type AgentEvent,
-  type ClaimedTask,
-} from '../agent/ports.js';
+import { type AgentAnswer, type AgentEvent, type ClaimedTask } from '../agent/ports.js';
 import { integerSetting } from '../agent/errors.js';
 import { conditionMet, consultationPermitted } from '../agent/planner.js';
 import { orderedFormTasks, type FormTask } from '../agent/form-planner.js';
@@ -101,9 +97,6 @@ function userFacing(row: Row) {
     !(row.plan.runWhen && row.status === 'blocked')
   );
 }
-function visibleCount(items: Row[]) {
-  return items.filter((t) => userFacing(t) && (!t.plan.runWhen || t.status !== 'queued')).length;
-}
 function displayable(row: Row) {
   return (
     terminal(row) ||
@@ -113,7 +106,7 @@ function displayable(row: Row) {
 }
 const failureText = '这项问题暂时无法回答。';
 const blockedText = '这项问题所依赖的任务未能完成。';
-function aggregate(items: Row[], total: number): AgentAnswer {
+function aggregate(items: Row[]): AgentAnswer {
   const results = items.map<AgentAnswer>(
     (r) =>
       r.result ?? {
@@ -126,26 +119,7 @@ function aggregate(items: Row[], total: number): AgentAnswer {
         feedback: 'feedback',
       },
   );
-  const sources = [
-    ...new Map(results.flatMap((r) => r.sources).map((s) => [s.id, s])).values(),
-  ].slice(0, 50);
-  const sections = items.map((r, i) => {
-    const title = total === 1 ? '' : `${i + 1}. ${r.plan.question}\n`;
-    return title + results[i]!.answer;
-  });
-  // Keep short answers in full and distribute the remaining wire budget among
-  // longer sections. Every settled task keeps a visible slot.
-  let remaining = 20000 - 2 * (sections.length - 1);
-  const indexes = sections
-    .map((_, i) => i)
-    .sort((a, b) => sections[a]!.length - sections[b]!.length);
-  for (const [i, index] of indexes.entries()) {
-    const allowed = Math.floor(remaining / (sections.length - i));
-    if (sections[index]!.length > allowed)
-      sections[index] = sections[index]!.slice(0, allowed - 1) + '…';
-    remaining -= sections[index]!.length;
-  }
-  return { answer: sections.join('\n\n'), sources, ...combinedFeedback(results) };
+  return composeAnswer(results);
 }
 function descendants(items: Row[], initial: string[], accept: (task: Row) => boolean) {
   const selected = new Set(initial);
@@ -194,7 +168,7 @@ export async function completedTaskAnswer(client: PoolClient, id: string) {
   const completed = items.filter((row) => row.status === 'succeeded');
   if (!completed.length) return;
   const visible = await previouslyPublished(client, id, completed);
-  if (visible.length) return aggregate(visible, visibleCount(items));
+  if (visible.length) return aggregate(visible);
 }
 
 // All callers hold the parent lock. A pause prompt is an available result while the
@@ -242,7 +216,7 @@ export async function publishTaskProgress(
   });
   const visible = await previouslyPublished(client, id, projected);
   async function preview(taskId: string | null) {
-    const answer = aggregate(visible, visibleCount(ordered));
+    const answer = aggregate(visible);
     await workflowEvent(
       client,
       id,
@@ -356,7 +330,7 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
         ),
       );
       if (!items.every((t) => terminal(t) || paused.has(t.task_id))) return;
-      const answer = aggregate(visible, visibleCount(items));
+      const answer = aggregate(visible);
       if (!answer.answer) throw new Error('Missing public clarification prompt');
       await savePending(client, run.id, run.conversation_id, answer, now, true);
       await client.query(
@@ -394,14 +368,7 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
           };
       }
     }
-    await finalize(
-      client,
-      run.id,
-      run.conversation_id,
-      aggregate(visible, visibleCount(items)),
-      now,
-      failure,
-    );
+    await finalize(client, run.id, run.conversation_id, aggregate(visible), now, failure);
   }
   async function recordFailure(
     client: PoolClient,
@@ -931,7 +898,7 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
                 ? parsed.data.kind !== 'event_list'
                 : parsed.data.kind !== 'session_list' &&
                   !(
-                    row.plan.arguments.eventQuery &&
+                    (row.plan.arguments.eventQuery || row.plan.arguments.currentEvent) &&
                     parsed.data.kind === 'event_list' &&
                     (parsed.outcome === 'need_clarification' || parsed.outcome === 'no_match')
                   ))))

@@ -25,18 +25,37 @@ export const sessionRefSchema = z
 
 export type SessionRef = z.infer<typeof sessionRefSchema>;
 
+// Retain the per-session presentation for combining independently completed searches.
+// Older results, detail lookups and lot searches have no schedule.
+const scheduleSchema = z.strictObject({
+  eventId: auctionIdSchema.nullable(),
+  eventTitle: z.string().nullable(),
+  topic: z.string().nullable(),
+  remaining: z.boolean(),
+  rows: z
+    .array(z.strictObject({ startsAt: z.iso.datetime({ offset: true }), text: z.string().min(1) }))
+    .max(5),
+});
+
 export const sessionListSchema = z
   .strictObject({
     kind: z.literal('session_list'),
     mode: z.enum(['list', 'recommend', 'detail']),
     ambiguous: z.literal(true).optional(),
     sessions: z.array(sessionRefSchema).max(5),
+    schedule: scheduleSchema.optional(),
     lots: z.array(lotSummarySchema).max(5).optional(),
     seedLot: lotRefSchema.optional(),
     total: z.int().nonnegative().nullable(),
   })
   .refine(
-    ({ mode, total, sessions, ambiguous, lots, seedLot }) =>
+    ({ mode, total, sessions, ambiguous, lots, seedLot, schedule }) =>
+      (!schedule ||
+        (!lots &&
+          !ambiguous &&
+          mode !== 'detail' &&
+          schedule.rows.length === sessions.length &&
+          sessions.every((s) => !schedule.eventId || s.eventId === schedule.eventId))) &&
       (!seedLot || lots !== undefined) &&
       (!lots ||
         (new Set(lots.map((l) => l.lotId)).size === lots.length &&

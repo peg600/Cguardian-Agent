@@ -21,10 +21,12 @@ export function fixtureAuctions(sessions: AuctionSession[]): AuctionRepository {
     async eventDetail() {
       return null;
     },
-    async listSessions(query: AuctionSessionsQuery, now: Date) {
+    async listSessions(query, now) {
       const filtered = sorted.filter(
         (session) =>
-          (!query.eventId || query.eventId === session.eventId) && matches(session, query, now),
+          (!query.eventId || query.eventId === session.eventId) &&
+          (!query.activeOnly || Date.parse(session.endsAt) > +now) &&
+          matches(session, query, now),
       );
       if (query.sort === 'startDesc')
         filtered.sort((a, b) => byStart(b, a) || a.id.localeCompare(b.id));
@@ -38,8 +40,9 @@ export function fixtureAuctions(sessions: AuctionSession[]): AuctionRepository {
     async sessionDetail() {
       return null;
     },
-    async recommendations(query) {
+    async recommendations(query, now) {
       const data = sorted
+        .filter((session) => Date.parse(session.endsAt) > +now)
         .filter((session) => !query.city || session.city === query.city)
         .filter((session) => !query.category || session.category === query.category)
         .filter((session) => !query.subject || session.subjects.includes(query.subject))

@@ -303,14 +303,17 @@ describe('LangGraph plan and checkpointed execution (no services)', () => {
       },
       checkpointer: new MemorySaver(),
     });
-    for (const question of ['最近有什么拍场？', '请推荐北京的书画拍场']) {
+    for (const [question, expected] of [
+      ['最近有什么拍场？', '目前没有可推荐的专场。'],
+      ['请推荐北京的书画拍场', '目前没有可推荐的中国书画专场。'],
+    ] as const) {
       await expect(
         engine.execute(
           { ...input, runId: question, graphVersion: 'agent-v2', input: question },
           { signal: signal(), emit },
         ),
       ).resolves.toMatchObject({
-        answer: expect.stringContaining('没有符合条件的拍场'),
+        answer: expected,
         sources: [],
       });
     }
@@ -376,7 +379,8 @@ describe('LangGraph plan and checkpointed execution (no services)', () => {
     ).rejects.toThrow('simulated process failure');
     const answer = await engine.execute(input, { signal: signal(), emit: async () => {} });
     if ('waiting' in answer) throw new Error('read-only runs must not pause for forms');
-    expect(answer.answer).toContain('second');
+    expect(answer.answer).toBe('演示回答');
+    expect(answer.sources.map((source) => source.id)).toEqual(['chunk']);
     expect(retriever.retrieve.mock.calls.map((call) => call[0])).toEqual(['first', 'second']);
   });
   it('starts a retried chat question at a fresh checkpoint under the same public run', async () => {

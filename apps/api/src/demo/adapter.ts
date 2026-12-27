@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { auctionSubjectSchema } from '@auction/contracts';
 import { consultationIntent, type FormTask } from '../agent/planner.js';
 import type { StructuredModel } from '../adapters/deepseek.js';
 
@@ -26,7 +27,30 @@ function propose(text: string) {
   const pickup = /代领|代取|委托.{0,8}提货/.test(text) && !/哪儿|哪里|地点|地址|几点/.test(text);
   const wantsDetails = /在哪|地址|哪.*厅|几点|时间|位置|日期/.test(text);
   const scope = name || title;
-  if (title) {
+  const parts = text.split(/[？?，,。]/u).filter(Boolean);
+  const currentEvent = /进行中?的(?:这场|拍卖会)/u.test(text);
+  if (!scope && !fee && currentEvent && parts.every((part) => /拍场|专场/u.test(part))) {
+    for (const [i, question] of parts.entries()) {
+      const subject = auctionSubjectSchema.options.find((value) => question.includes(value));
+      tasks.push({
+        taskId: 'sessions' + i,
+        type: 'auction',
+        question,
+        dependsOn: [],
+        visibility: 'user',
+        arguments: {
+          ...filters,
+          intent: 'sessions',
+          currentEvent,
+          city: text.match(/北京|上海|香港/u)?.[0] ?? null,
+          remaining: /还有|剩余/u.test(question),
+          category: question.includes('书画') ? 'painting' : null,
+          subject: subject ?? null,
+          recommend: question.includes('推荐'),
+        },
+      });
+    }
+  } else if (title) {
     tasks.push({
       taskId: 'item',
       type: 'auction',

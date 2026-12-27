@@ -28,7 +28,7 @@ export interface AuctionRepository {
     now: Date,
   ): Promise<{ data: AuctionEvent; sessions: AuctionSession[] } | null>;
   listSessions(
-    query: AuctionSessionsQuery,
+    query: AuctionSessionsQuery & { activeOnly?: boolean },
     now: Date,
   ): Promise<{ data: AuctionSession[]; total: number; isDemo: boolean }>;
   sessionDetail(
@@ -193,6 +193,7 @@ export function createAuctionRepository(getUrl?: () => string | undefined): Auct
         c.equals('a.event_id', query.eventId);
         c.search(['a.title', 'a.description', 'e.title'], query.q);
         c.status('a', query.status, now);
+        if (query.activeOnly) c.clauses.push(`a.ends_at > ${c.parameter(now)}`);
         if (query.dateFrom)
           c.clauses.push(
             `a.starts_at >= ${c.parameter(new Date(`${query.dateFrom}T00:00:00+08:00`))}`,

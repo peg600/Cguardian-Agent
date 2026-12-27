@@ -16,7 +16,7 @@ import { AgentError, checkAbort } from './errors.js';
 import { domainAnswerSchema, sessionBindingSchema, taskIdSchema } from './protocol.js';
 
 export const auctionFilterInstructions =
-  '从用户原意提取拍场筛选条件。category 只表示整个目录大类，subject 表示更具体的题材。例如“瓷器”填 subject=瓷器、category=null，“明清御瓷”选更具体的 subject=御瓷；只有要看整个“瓷器与工艺品”大类才填 category=porcelain。“北京的书画拍场”填 city=北京、category=painting。不可将细分需求放宽到上级大类。未收录的细分主题保留用户具体词作为 q 检索，不清楚时澄清。明确要求名称或关键词时保留 q，其他筛选词不要重复填 q。专场的 dateFrom/dateTo 按开场日期，拍卖会按与日期范围有交集的日程；截至某日已结束填 status=ended、endedBy=该日，含当日，不因此填 dateTo。日期用 YYYY-MM-DD。单纯推荐可带城市、品类和题材；有日期、状态或 q 时使用列表查询。';
+  '从用户原意提取拍场筛选条件。category 只表示整个目录大类，subject 表示更具体的题材。例如“瓷器”填 subject=瓷器、category=null，“明清御瓷”选更具体的 subject=御瓷；只有要看整个“瓷器与工艺品”大类才填 category=porcelain。“北京的书画拍场”填 city=北京、category=painting。不可将细分需求放宽到上级大类。未收录的细分主题保留用户具体词作为 q 检索，不清楚时澄清。明确要求名称或关键词时保留 q，其他筛选词不要重复填 q。专场的 dateFrom/dateTo 按开场日期，拍卖会按与日期范围有交集的日程；截至某日已结束填 status=ended、endedBy=该日，含当日，不因此填 dateTo。日期用 YYYY-MM-DD。问某场拍卖会还有哪些专场用 remaining=true。进行中的拍卖会用 currentEvent=true，未指定专场状态时 status 填 null。既问剩余专场又问其中某题材推荐时，分别查询剩余专场和该题材推荐，两项沿用同一拍卖会的 eventQuery 和 currentEvent，后者填 recommend=true。不得把拍卖会名填入 q。';
 
 const modelTaskSchema = z
   .object({
@@ -53,6 +53,8 @@ const modelTaskSchema = z
         city: z.string().max(40).nullable(),
         category: auctionCategorySchema.nullable().describe(JSON.stringify(auctionCategoryLabels)),
         subject: auctionSubjectSchema.nullish().describe('用户指定的具体题材，可跨目录大类。'),
+        currentEvent: z.boolean().nullish().describe('仅查询正在进行的拍卖会下的专场。'),
+        remaining: z.boolean().nullish().describe('只列仍在进行和将要开拍的专场。'),
         status: auctionStatusSchema.nullable(),
         dateFrom: z.iso.date().nullable(),
         dateTo: z.iso.date().nullable(),

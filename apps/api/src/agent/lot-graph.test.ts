@@ -82,6 +82,18 @@ async function fixture() {
 
 describe('lot task on the auction runtime', () => {
   const request = { mode: 'detail', title: '溪山小景', artistName: '云山客' } as const;
+  it('limits lot searches to remaining sessions of the current event', async () => {
+    const { ask, search, auctions, first } = await fixture();
+    const events = vi.spyOn(auctions, 'listEvents');
+    const sessions = vi
+      .spyOn(auctions, 'listSessions')
+      .mockResolvedValueOnce({ data: [], total: 0, isDemo: false });
+    const result = await ask({ mode: 'list' }, {}, { currentEvent: true, remaining: true });
+    expect(events.mock.calls[0]?.[0]).toMatchObject({ status: 'ongoing' });
+    expect(sessions.mock.calls[0]?.[0]).toMatchObject({ eventId: first.eventId, activeOnly: true });
+    expect(result).toMatchObject({ outcome: 'no_match' });
+    expect(search).not.toHaveBeenCalled();
+  });
   it('returns original evidence for fish count and provenance independently and preserves negation', async () => {
     const { ask } = await fixture();
     const count = await ask(request, { question: '《溪山小景》画了几条鱼？' });
@@ -92,6 +104,30 @@ describe('lot task on the auction runtime', () => {
     expect(provenance.answer).toContain('来源 · 本幅直接征集自青松客家属');
     expect(provenance.answer.indexOf('来源 ·')).toBeLessThan(provenance.answer.indexOf('上款 ·'));
     expect(provenance.answer).not.toContain('195');
+  });
+  it('shows only the selected lots and keeps result counts internal', async () => {
+    const { ask, search, hits, first } = await fixture();
+    search.mockImplementationOnce(async (_q, _signal, _sessions, context) => {
+      context?.onCount?.(7);
+      return hits.slice(0, 2);
+    });
+    const list = { mode: 'list', limit: 1 } as const;
+    const found = await ask(list);
+    expect(found).toMatchObject({
+      outcome: 'partial',
+      data: { total: 7, lots: [{ lotId: first.lotId }] },
+    });
+    expect(found.answer).toContain('图录号 ' + first.itemCode);
+    expect(found.answer).not.toContain('图录号 ' + hits[1]!.itemCode);
+    expect(found.answer).not.toMatch(/页|共 7 件|列出第|可继续查询/u);
+    search.mockResolvedValueOnce([]);
+    expect(await ask(list, {}, { page: 8 })).toMatchObject({
+      outcome: 'no_match',
+      answer: '没有更多符合条件的拍品。',
+    });
+    const invalidDetail = await ask(request, {}, { page: 2 });
+    expect(invalidDetail.answer).toContain('图录号');
+    expect(invalidDetail.answer).not.toContain('页');
   });
   it('paginates list and similar results without broadening artist or admitting a discarded catalogue number', async () => {
     const { ask, search, similar, ref } = await fixture();

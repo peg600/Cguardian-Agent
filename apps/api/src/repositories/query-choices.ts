@@ -9,7 +9,9 @@ import {
 import { checkDelivery } from '../adapters/knowledge-releases.js';
 import { taskSchema, type FormTask } from '../agent/planner.js';
 import { continuationRequest, type Continuation } from '../agent/continuation.js';
-import { domainAnswerSchema, type AgentAnswer } from '../agent/protocol.js';
+import { mergedSessionAt } from '../agent/answer-composer.js';
+import type { LotSummary } from '../agent/lot-schemas.js';
+import { domainAnswerSchema, type AgentAnswer, type SessionRef } from '../agent/protocol.js';
 import { ConversationError } from './conversation-repository.js';
 
 export function lotReferences(answer: AgentAnswer | null): LotReference[] {
@@ -97,19 +99,34 @@ export async function previousSelection(
     [conversationId, runId],
   );
   const row = rows[0];
-  if (rows.length !== 1 || !row || +row.created_at + 30 * 60_000 <= +now) return;
-  const task = taskSchema.safeParse(row.plan);
-  const parsed = domainAnswerSchema.safeParse(row.result);
-  if (
-    !task.success ||
-    !parsed.success ||
-    task.data.taskId !== row.task_id ||
-    parsed.data.taskId !== row.task_id ||
-    task.data.schemaVersion !== 2 ||
-    !row.content.includes(parsed.data.answer) ||
-    !(await currentEvidence(client, parsed.data))
-  )
+  if (!row || +row.created_at + 30 * 60_000 <= +now) return;
+  const verified = [];
+  for (const item of rows) {
+    const task = taskSchema.safeParse(item.plan);
+    const parsed = domainAnswerSchema.safeParse(item.result);
+    if (
+      !task.success ||
+      !parsed.success ||
+      task.data.taskId !== item.task_id ||
+      parsed.data.taskId !== item.task_id ||
+      task.data.schemaVersion !== 2 ||
+      !(await currentEvidence(client, parsed.data))
+    )
+      return;
+    verified.push({ task, parsed });
+  }
+  if (verified.length > 1) {
+    if (request.kind !== 'session' || request.index === undefined || request.similar) return;
+    const session = mergedSessionAt(
+      verified.map((item) => item.parsed.data),
+      row.content,
+      request.index,
+    );
+    if (session) return checkedSelection(client, session, false);
     return;
+  }
+  const { task, parsed } = verified[0]!;
+  if (!row.content.includes(parsed.data.answer)) return;
   const { data } = parsed.data;
   if (data.kind === 'policy' || data.ambiguous) return;
   if (request.kind === 'page') {
@@ -153,6 +170,15 @@ export async function previousSelection(
     ? data.sessions.find((s) => s.sessionId === lot.sessionId)
     : data.sessions[index];
   if (!session || (!lot && request.similar)) return;
+  return checkedSelection(client, session, request.similar, lot);
+}
+
+async function checkedSelection(
+  client: PoolClient,
+  session: SessionRef,
+  similar: boolean,
+  lot?: LotSummary,
+): Promise<Continuation | undefined> {
   const match = await client.query(
     'SELECT 1 FROM app.auctions WHERE id=$1 AND event_id=$2 AND title=$3 FOR SHARE',
     [session.sessionId, session.eventId, session.title],
@@ -173,7 +199,7 @@ export async function previousSelection(
       ...(lot
         ? {
             lot: {
-              mode: request.similar ? 'similar' : 'detail',
+              mode: similar ? 'similar' : 'detail',
               itemCode: lot.itemCode,
               title: lot.title,
               artistName: lot.artistName,

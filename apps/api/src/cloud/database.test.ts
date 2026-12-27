@@ -170,6 +170,8 @@ it.skipIf(!connectionString)(
       for (const [content, expected] of [
         ['最近有哪些拍卖会？', '拍卖日程'],
         ['第一次参拍需要准备哪些材料？', '本人有效身份证件'],
+        ['现在进行的这场还有哪些拍场？有无书画的拍场推荐', '推荐｜墨韵清赏'],
+        ['上海正在进行的拍卖会还有哪些专场？', '当前没有符合条件的进行中拍卖会。'],
         ['墨韵清赏专场在哪个厅？保证金是多少？', '2300'],
         ['《溪山小景》画了几尾鱼？', '游鱼四尾'],
         ['委托他人代领拍品需要哪些材料？', '提货授权书'],
@@ -192,6 +194,28 @@ it.skipIf(!connectionString)(
         expect(stream.body).toContain('run.completed');
         const history = await app.inject({ url: path + '/messages', headers });
         expect(history.body).toContain(expected);
+        if (content.includes('有无书画')) {
+          const answer = history.json().data.at(-1).content;
+          expect(answer.match(/专场安排/g)).toHaveLength(1);
+          expect(answer.match(/墨韵清赏/g)).toHaveLength(1);
+          expect(answer).toContain('玉色流光');
+          expect(answer).not.toMatch(/还有哪些|有无|匹配专场|页|已结束/u);
+          expect(stream.body).not.toMatch(/还有哪些|有无|匹配专场|第.*页/u);
+          expect(stream.body).toContain('推荐｜墨韵清赏');
+          const position = /^([1-5])\. 推荐｜墨韵清赏/mu.exec(answer)?.[1];
+          expect(position).toBeDefined();
+          const followUp = await post(path + '/messages', {
+            clientMessageId: randomUUID(),
+            content: '第' + position + '场详情',
+          });
+          expect(followUp.statusCode).toBe(202);
+          await Promise.all(jobs);
+          const reply = await app.inject({ url: path + '/messages', headers });
+          const detail = reply.json().data.at(-1).content;
+          expect(detail).toContain('墨韵清赏');
+          expect(detail).toContain('A 厅');
+          expect(detail).not.toContain('专场安排');
+        }
         if (content === '最近有哪些拍卖会？') {
           expect(history.body).not.toContain('演示历史拍卖会');
           expect(history.body).not.toContain('/events/');

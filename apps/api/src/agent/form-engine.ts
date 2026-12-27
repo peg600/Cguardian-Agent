@@ -9,7 +9,6 @@ import {
 } from '@auction/contracts';
 import type { EngineDependencies } from './engine.js';
 import {
-  combinedFeedback,
   executionModeOf,
   type AgentAnswer,
   type AgentEngine,
@@ -18,6 +17,7 @@ import {
   TaskPlanDispatched,
   type TaskDependencyResult,
 } from './ports.js';
+import { composeAnswer } from './answer-composer.js';
 import { AgentError, checkAbort } from './errors.js';
 import { recordOperation } from '../adapters/tracing.js';
 import { formValidationMessages } from '../repositories/form-validation.js';
@@ -303,23 +303,10 @@ export async function executeAgentGraph(
     .addNode('form_wait', (state) => {
       checkAbort(signal);
       if (!state.draft) throw new AgentError('CHECKPOINT_INVALID', '草稿检查点缺失。');
-      const prior =
-        state.resumeCount === 0
-          ? visibleResults(state)
-              .map((r) => r.answer)
-              .join('\n\n')
-              .slice(0, 18000)
-          : '';
-      const sources =
-        state.resumeCount === 0
-          ? [
-              ...new Map(
-                visibleResults(state)
-                  .flatMap((r) => r.sources)
-                  .map((source) => [source.id, source]),
-              ).values(),
-            ].slice(0, 50)
-          : [];
+      const { answer: prior, sources } = composeAnswer(
+        state.resumeCount === 0 ? visibleResults(state) : [],
+        18000,
+      );
       const resumed = resumeFormSchema.parse(
         interrupt({
           draftId: state.draft.id,
@@ -454,24 +441,7 @@ export async function executeAgentGraph(
     })
     .addNode('finish', (state) => {
       checkAbort(signal);
-      return {
-        final: {
-          answer: visibleResults(state)
-            .map((r, i, all) =>
-              all.length > 1 ? `${i + 1}. ${r.question}\n${r.answer}` : r.answer,
-            )
-            .join('\n\n')
-            .slice(0, 20000),
-          sources: [
-            ...new Map(
-              visibleResults(state)
-                .flatMap((r) => r.sources)
-                .map((s) => [s.id, s]),
-            ).values(),
-          ],
-          ...combinedFeedback(visibleResults(state)),
-        },
-      };
+      return { final: composeAnswer(visibleResults(state)) };
     })
     .addEdge(START, 'plan')
     .addConditionalEdges('plan', route)

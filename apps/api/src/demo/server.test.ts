@@ -49,6 +49,7 @@ describe('local desk over HTTP and the checkpointed graph', () => {
     const { ask } = setup();
     const result = await ask(ink);
     expect(result.answer).toMatch(/A 厅/);
+    expect(result.answer).not.toMatch(/在哪个厅|保证金是多少|专场详情\n/u);
     expect(result.answer).toContain('2300');
     expect(result.sources).toHaveLength(1);
     const id = result.sessionId;
@@ -59,13 +60,41 @@ describe('local desk over HTTP and the checkpointed graph', () => {
     expect((await ask('墨韵清赏的保证金多久退还？', id)).answer).not.toContain('2300');
     expect((await ask('提货在哪里？', id)).answer).not.toContain('授权书');
   });
+  it.each([
+    ['2026-12-27T16:59:59+08:00', true],
+    ['2026-12-27T17:00:00+08:00', false],
+  ] as const)('combines remaining sessions and a recommendation at %s', async (time, available) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(time) });
+    try {
+      const { ask } = setup();
+      const { answer } = await ask('现在进行的这场还有哪些拍场？有无瓷器的拍场推荐');
+      expect(answer).not.toMatch(/还有哪些|有无|[？?]|匹配专场|第.*页|列出第|已结束/u);
+      expect(answer.match(/专场安排/g)).toHaveLength(1);
+      expect(answer.match(/^\d+\. /gm)).toEqual(['1. ', '2. ', '3. ', '4. ', '5. ']);
+      expect(answer).toContain('玉色流光');
+      expect(answer).toContain('墨韵清赏');
+      if (available) {
+        expect(answer.match(/器物新赏/g)).toHaveLength(1);
+        expect(answer).toContain('推荐｜器物新赏');
+      } else {
+        expect(answer).toContain('目前没有可推荐的瓷器专场');
+        expect(answer).not.toContain('器物新赏');
+        expect(answer).toContain('时代色彩');
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('retains list filters on a page request and strips unavailable links', async () => {
     const { ask } = setup();
     expect((await ask('云间拾墨专场在哪个厅？')).answer).toContain('展厅 2');
     const first = await ask('有哪些书画专场？');
     expect(first.answer).not.toMatch(/目录[：:]\s*(?:\n|$)|\/sessions\//);
     const next = await ask('第2页', first.sessionId);
-    expect(next.answer).toMatch(/第\s*2\s*页|2\s*\/\s*2/);
+    expect(first.answer).not.toContain('页');
+    expect(next.answer).not.toMatch(/页|匹配专场|列出第/u);
+    expect(next.answer).toContain('专场安排');
+    expect(next.answer).not.toBe(first.answer);
   });
   it('requires missing evidence and explicit conditional intent to open a conditional draft', async () => {
     const { ask } = setup();

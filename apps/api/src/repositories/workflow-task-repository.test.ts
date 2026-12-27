@@ -52,7 +52,7 @@ describe('completion-order task delivery', () => {
     const b = task('B', 1);
     const { client, events } = fake([a, b]);
     await publishTaskProgress(client, 'run', now);
-    expect(events().map((e) => e.answer)).toEqual(['1. 问题 B\nB 的答案']);
+    expect(events().map((e) => e.answer)).toEqual(['B 的答案']);
     a.status = 'failed';
     await publishTaskProgress(client, 'run', now);
     await publishTaskProgress(client, 'run', now);
@@ -60,7 +60,7 @@ describe('completion-order task delivery', () => {
       ['answer.preview', 'B'],
       ['answer.preview', 'A'],
     ]);
-    expect(events()[1]!.answer).toBe('1. 问题 B\nB 的答案\n\n2. 问题 A\n这项问题暂时无法回答。');
+    expect(events()[1]!.answer).toBe('B 的答案\n\n这项问题暂时无法回答。');
   });
   it('pauses only the waiting consultation’s dependent deadlines and keeps independent results deliverable', async () => {
     const consult = task('form', 0, {

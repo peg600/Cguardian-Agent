@@ -2,11 +2,13 @@ import {
   auctionRecommendationsQuerySchema,
   auctionSessionsQuerySchema,
   auctionStatusLabels,
+  auctionCategoryLabels,
 } from '@auction/contracts';
 import type { AuctionRepository } from '../repositories/auction-repository.js';
 import type { AgentTask } from '../agent/planner.js';
 import { bounded } from '../agent/errors.js';
 import { recordOperation } from '../adapters/tracing.js';
+import { formatSchedules } from '../agent/answer-composer.js';
 import type { AgentAnswer } from '../agent/ports.js';
 import { domainAnswerSchema, sessionListSchema, sessionOutcome } from '../agent/protocol.js';
 
@@ -45,10 +47,21 @@ export async function answerAuctions(
   const q = args.q?.trim() || null;
   const now = new Date();
   const page = args.page ?? 1;
+  const historical =
+    args.status === 'ended' ||
+    !!args.endedBy ||
+    (args.dateTo != null && Date.parse(args.dateTo + 'T00:00:00+08:00') + 86400000 <= +now);
+  const recommend = args.recommend && !historical && args.intent !== 'session_detail';
+  const activeOnly =
+    recommend ||
+    (!historical &&
+      args.intent !== 'session_detail' &&
+      !args.status &&
+      (args.remaining ?? /还有|剩余|剩下|接下来|近期|最近/u.test(task.question)));
   const { data, total } = await bounded(signal, timeout, async () => {
     if (
       !eventId &&
-      args.recommend &&
+      recommend &&
       args.page == null &&
       !args.dateFrom &&
       !args.dateTo &&
@@ -63,7 +76,9 @@ export async function answerAuctions(
         limit: 5,
       });
       return {
-        data: (await repository.recommendations(filters, now)).data.map((result) => result.session),
+        data: (await repository.recommendations(filters, now)).data
+          .map((result) => result.session)
+          .filter((s) => s.status !== 'ended'),
         total: null,
       };
     }
@@ -85,59 +100,51 @@ export async function answerAuctions(
         }).filter(([, value]) => value != null),
       ),
     });
-    return repository.listSessions(filters, now);
+    return repository.listSessions(activeOnly ? { ...filters, activeOnly } : filters, now);
   });
   if (eventId && data.some((s) => s.eventId !== eventId))
     throw new Error('Catalogue returned a session outside the selected event');
   await recordOperation('tool', 'tool.auction', startedAt, {
     metadata: { sessions: data.length },
   });
-  const result = {
-    answer: data.length
-      ? [
-          total === null ? '推荐专场（北京时间）' : '专场安排（北京时间）',
-          ...data.map((s, i) =>
-            [
-              `${i + 1}. ${auctionTitle(s)} · ${auctionStatusLabels[s.status]}`,
-              auctionTime(s.startsAt, s.endsAt),
-              [s.city, auctionPlace(s.venue, s.isDemo), s.hall && auctionPlace(s.hall, s.isDemo)]
-                .filter(Boolean)
-                .join(' · '),
-            ].join('\n'),
-          ),
-        ].join('\n\n')
-      : '目录中没有符合条件的拍场。请调整类别、城市或日期。',
-    sources: [],
+  const first = data[0];
+  const schedule = {
+    eventId: eventId ?? null,
+    eventTitle:
+      eventId && first ? auctionTitle({ title: first.eventTitle, isDemo: first.isDemo }) : null,
+    topic: args.subject ?? (args.category && auctionCategoryLabels[args.category]) ?? null,
+    remaining: activeOnly,
+    rows: data.map((s) => ({
+      startsAt: s.startsAt,
+      text: [
+        `${auctionTitle(s)} · ${auctionStatusLabels[s.status]}`,
+        auctionTime(s.startsAt, s.endsAt),
+        [s.city, auctionPlace(s.venue, s.isDemo), s.hall && auctionPlace(s.hall, s.isDemo)]
+          .filter(Boolean)
+          .join(' · '),
+      ].join('\n'),
+    })),
   };
-  if (!task.schemaVersion) return result;
   const list = sessionListSchema.parse({
     kind: 'session_list',
-    mode: total === null ? 'recommend' : 'list',
+    mode: recommend ? 'recommend' : 'list',
     ...(args.intent === 'session_detail' &&
       data.length &&
       total !== null &&
       total > 1 && { ambiguous: true }),
-    total: total === null || data.length ? total : 0,
+    total: recommend ? null : data.length ? total : 0,
     sessions: data.map((s) => ({
       eventId: s.eventId,
       sessionId: s.id,
       title: s.title,
       sourceUrl: s.sourceUrl,
     })),
+    ...(args.intent !== 'session_detail' && { schedule }),
   });
-  if (total !== null && total > data.length) {
-    const first = (page - 1) * 5 + 1;
-    const last = first + data.length - 1;
-    if (!data.length && total)
-      result.answer = `共 ${total} 个匹配专场，第 ${page} 页没有结果。请指定第 1 至 ${Math.ceil(total / 5)} 页。`;
-    else if (data.length)
-      result.answer +=
-        `\n\n共 ${total} 个匹配专场，第 ${page}/${Math.ceil(total / 5)} 页，列出第 ${first} 至 ${last} 个。` +
-        (last < total ? `可继续查询第 ${page + 1} 页。` : '');
-  }
-  if (list.ambiguous) result.answer += '\n\n有多个专场符合条件，请提供完整专场名称或开拍日期。';
-  else if (data.length && args.intent !== 'session_detail')
-    result.answer += '\n\n可以告诉我专场名称，继续查询拍品或参拍规则。';
+  let answer = formatSchedules([{ ...list, schedule }]);
+  if (list.ambiguous) answer += '\n\n有多个专场符合条件，请提供完整专场名称或开拍日期。';
+  const result = { answer, sources: [] };
+  if (!task.schemaVersion) return result;
   return domainAnswerSchema.parse({
     ...result,
     schemaVersion: 2,
