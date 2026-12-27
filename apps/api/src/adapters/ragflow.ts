@@ -149,6 +149,7 @@ export function normalizeRetrieval(
           url: source.url,
           version: source.version,
           excerpt: chunk.content.slice(0, 2000),
+          ...(source.originalTexts?.[chunk.id] && { originalText: source.originalTexts[chunk.id] }),
           text: chunk.content.slice(0, 6000),
           score: chunk.similarity,
           ...(source.scope && { scope: source.scope }),
@@ -217,6 +218,7 @@ async function guideContext(
           id: 'guide-' + digest([anchor.documentId, anchor.version, index, passage]),
           text: passage,
           excerpt: passage,
+          originalText: undefined,
         },
       ];
     });
@@ -346,7 +348,13 @@ export function createKnowledgeRetriever(
         )
           throw new AgentError('RETRIEVAL_RESPONSE', '条款与已发布版本不符。');
         if (chunk.content.length > 2000 || (remaining -= chunk.content.length) < 0) return [];
-        nearby.push({ ...anchor, id: chunk.id, text: chunk.content, excerpt: chunk.content });
+        nearby.push({
+          ...anchor,
+          id: chunk.id,
+          text: chunk.content,
+          excerpt: chunk.content,
+          originalText: source.originalTexts?.[chunk.id],
+        });
       }
       return (await current([anchor], signal, target, restrictions)) ? nearby : [];
     };

@@ -225,8 +225,9 @@ describe('bounded policy graph', () => {
       ],
     });
     expect(result).toMatchObject({ outcome: 'partial', data: { conflict: true } });
-    expect(result.answer).toContain('1000元。 [1]');
-    expect(result.answer).toContain('2000元。 [2]');
+    expect(result.answer).toContain('1000元。');
+    expect(result.answer).toContain('2000元。');
+    expect(result.sources).toHaveLength(2);
     expect(result.answer).toContain('暂时无法确认');
   });
   it.each([

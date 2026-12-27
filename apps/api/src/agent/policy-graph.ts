@@ -453,7 +453,6 @@ export async function executePolicy(
     })
     .addNode('render', async (state) => {
       const answers: AgentAnswer[] = [];
-      const ids: string[] = [];
       const sourceIdsByLot = new Map<string, string[]>();
       // Remote is not a channel in the source manifest. Query each concrete
       // channel separately, including its session and item exceptions. A
@@ -573,7 +572,7 @@ export async function executePolicy(
                     runtimeOptions: options,
                     reranker: deps.reranker,
                     deadlineAt: responseDeadlineAt,
-                    ...(scope && { priorSourceIds: ids }),
+                    scoped: !!scope,
                   },
                 );
           checkAbort(signal);
@@ -608,10 +607,7 @@ export async function executePolicy(
                 (answer.sources.length ? answer.answer : '暂无可核验的适用规定。'),
             );
           }
-          for (const source of answer.sources) {
-            sources.set(source.id, source);
-            if (!ids.includes(source.id)) ids.push(source.id);
-          }
+          for (const source of answer.sources) sources.set(source.id, source);
         }
         answers.push(grouped ? { answer: parts.join('\n'), sources: [...sources.values()] } : only);
       }

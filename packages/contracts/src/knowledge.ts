@@ -41,6 +41,10 @@ const sourceSchema = z
       .refine((url) => url === null || ['http:', 'https:'].includes(new URL(url).protocol)),
     scope: knowledgeScopeSchema.optional(),
     approved: z.boolean(),
+    // Only passages checked against this document version may be quoted to visitors.
+    originalTexts: z
+      .record(z.string().min(1).max(200), z.string().trim().min(1).max(2000))
+      .optional(),
     effectiveAt: z.iso.datetime({ offset: true }),
     expiresAt: z.iso.datetime({ offset: true }),
   })

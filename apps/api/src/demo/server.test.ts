@@ -71,7 +71,7 @@ describe('local desk over HTTP and the checkpointed graph', () => {
     expect(result.answer).toMatch(/A 厅/);
     expect(result.answer).not.toMatch(/在哪个厅|保证金是多少|专场详情\n/u);
     expect(result.answer).toContain('2300');
-    expect(result.sources).toHaveLength(1);
+    expect(result.sources).toEqual([]);
     const id = result.sessionId;
     expect((await ask('这场的保证金呢？', id)).answer).toContain('2300');
     expect((await ask('查询《溪山小景》的拍品详情', id)).answer).toContain('溪山小景');

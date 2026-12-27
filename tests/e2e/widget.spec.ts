@@ -164,6 +164,79 @@ test('跨屏切换保留输入，父层主动卸载会断开事件流并清空�
   expect(api.conversations).toHaveLength(1);
 });
 
+const registration = {
+  id: 'registration',
+  documentId: 'buyers-guide',
+  version: 'v1',
+  title: '首次参拍与现场登记',
+  url: 'https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide',
+};
+
+test('旧消息中的有效网址直接显示，同一链接只列一次，摘要不作原文', async ({ page, api }) => {
+  const dialog = await open(page);
+  await send(page, api, '第一次参拍需要什么材料？');
+  const legacy = { ...registration, excerpt: '仅作检索提示的旧摘要' };
+  api.finishAnswer('现场登记时请携带本人有效身份证件。', [
+    legacy,
+    { ...registration, id: 'other-chunk', documentId: 'another-guide', title: '登记手续' },
+  ]);
+  await expect(dialog.getByText('参考资料', { exact: true })).toBeVisible();
+  const link = dialog.getByRole('link');
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveAttribute('href', registration.url);
+  await expect(dialog).not.toContainText(legacy.excerpt);
+  await expect(dialog.locator('summary, blockquote')).toHaveCount(0);
+});
+
+test('同一网页的不同章节各自展示对应原文', async ({ page, api }) => {
+  const dialog = await open(page);
+  await send(page, api, '现场怎么登记，预展在哪儿？');
+  const first = { ...registration, originalText: '登记处设在一楼。' };
+  const second = {
+    ...registration,
+    id: 'preview',
+    documentId: 'preview-guide',
+    title: '预展与查验拍品',
+    originalText: '预展地点见专场公告。',
+  };
+  api.finishAnswer('可到一楼登记，预展地点请查阅公告。', [first, second]);
+  for (const source of [first, second]) {
+    const entry = dialog.locator('.reference').filter({ hasText: source.title });
+    await entry.locator('summary').click();
+    await expect(entry.locator('blockquote')).toHaveText(source.originalText);
+  }
+});
+
+test('无网址时可展开明确提供的原文', async ({ page, api }) => {
+  const dialog = await open(page);
+  await send(page, api, '登记时需要出示证件吗？');
+  const originalText = '本人办理现场登记时，请在登记台出示有效身份证件。';
+  api.finishAnswer('请出示本人有效身份证件。', [{ ...registration, url: null, originalText }]);
+  const summary = dialog.locator('summary').filter({ hasText: '查看原文' });
+  await expect(summary).toBeVisible();
+  await expect(dialog.getByRole('link')).toHaveCount(0);
+  await expect(dialog.locator('blockquote')).toBeHidden();
+  await summary.click();
+  await expect(dialog.locator('blockquote')).toBeVisible();
+  await expect(dialog.locator('blockquote')).toHaveText(originalText);
+});
+
+test('无可用链接或独立原文时不保留空来源区', async ({ page, api }) => {
+  const dialog = await open(page);
+  await send(page, api, '首次参拍怎么办理登记？');
+  const answer = '请携带本人有效身份证件办理登记。';
+  const unavailable = { ...registration, url: null };
+  api.finishAnswer(answer, [
+    unavailable,
+    { ...unavailable, id: 'repeated', originalText: answer },
+    { ...unavailable, id: 'blank', originalText: '   ' },
+    { ...registration, id: 'invalid', url: 'ftp://www.cguardian.com/help-center/buyers-guide' },
+  ]);
+  await expect(dialog.getByText(answer, { exact: true })).toBeVisible();
+  await expect(dialog).not.toContainText(/参考资料|查看原文|首次参拍与现场登记/);
+  await expect(dialog.locator('a, summary, blockquote')).toHaveCount(0);
+});
+
 test('预约等待补充时独立插问，回答和原草稿同时保留', async ({ page, api }) => {
   const dialog = await open(page);
   await send(page, api, '请帮我预约咨询');
@@ -174,9 +247,23 @@ test('预约等待补充时独立插问，回答和原草稿同时保留', async
   await expect(dialog).not.toContainText('访客甲');
   await expect(dialog.getByRole('button', { name: '确认提交' })).toHaveCount(0);
   await send(page, api, '可以委托代领吗？');
-  api.finishSideQuestion();
-  await dialog.getByText('提货说明', { exact: true }).click();
-  await expect(dialog.getByText('委托他人代领需提供签署的提货授权书。')).toBeVisible();
+  const pickup = {
+    id: 'entry',
+    documentId: 'pickup',
+    title: '提货说明',
+    version: 'v1',
+    url: 'https://www.cguardian.com/help-center/buyers-guide?tabId=fileDownload',
+    originalText: '委托他人代领需提供签署的提货授权书。',
+  };
+  api.event('answer.delta', '请携带提货授权书。');
+  api.finishAnswer('请携带提货授权书。', [pickup]);
+  const link = dialog.getByRole('link', { name: pickup.title, exact: true });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', pickup.url);
+  await expect(dialog.locator('blockquote')).toBeHidden();
+  await dialog.locator('summary').filter({ hasText: '查看原文' }).click();
+  await expect(dialog.locator('blockquote')).toHaveText(pickup.originalText);
+  await expect(dialog.locator('blockquote')).toBeVisible();
   await expect(dialog.getByText('请携带提货授权书。', { exact: true })).toHaveCount(1);
   await expect(dialog.getByText('从目录选择专场')).toBeVisible();
   await expect(dialog.getByRole('textbox')).toHaveAttribute(

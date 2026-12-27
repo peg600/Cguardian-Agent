@@ -347,19 +347,8 @@ function render(input: Prepared, choices: number[]): Reply {
       pending.push(row.label);
       continue;
     }
-    const source = row.evidence[0]!;
     for (const item of row.evidence) sources.set(item.id, item);
-    accepted.push(
-      row.label +
-        ' · ' +
-        row.title +
-        '（依据《' +
-        source.title +
-        '》：' +
-        source.excerpt +
-        '）\n' +
-        row.url,
-    );
+    accepted.push(row.label + ' · ' + row.title + '\n' + row.url);
   }
   return {
     answer: [

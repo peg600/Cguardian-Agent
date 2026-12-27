@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { answerSourceSchema } from './workflows.js';
+import { referenceSchema, visibleReferences } from './references.js';
 
 const instant = z.iso.datetime({ offset: true });
 export const conversationIdSchema = z.uuid();
@@ -42,18 +42,52 @@ export const sendMessageSchema = z
     content: z.string().trim().min(1).max(4000),
   })
   .strict();
-export const conversationMessageSchema = z.object({
-  id: z.uuid(),
-  conversationId: conversationIdSchema,
-  clientMessageId: z.uuid().nullable(),
-  role: z.enum(['user', 'assistant', 'system']),
-  content: z.string(),
-  sequence: z.number().int().positive(),
-  createdAt: instant,
-  runId: z.uuid().nullable().default(null),
-  isFinalAnswer: z.boolean().optional(),
-  sources: z.array(answerSourceSchema).max(50).default([]),
-});
+// Read old messages without redisplaying the inline citations from earlier formatters.
+const savedReference = referenceSchema.extend({ excerpt: z.string().optional().catch(undefined) });
+function withoutLegacyCitations(content: string, sources: z.infer<typeof savedReference>[]) {
+  const titles = new Map<string, string>();
+  for (const { title, version, excerpt } of sources) {
+    if (!excerpt) continue;
+    content = content.replaceAll('（依据《' + title + '》：' + excerpt + '）', '');
+    titles.set('《' + title + '》（' + version + '）', title);
+  }
+  if (!titles.size || !content.includes('（')) return content;
+  const isFooter = (line: string) =>
+    line.startsWith('来源：[') &&
+    line
+      .slice(3)
+      .split('；')
+      .every((part) => titles.has(part.replace(/^\[\d+(?:、\d+)*\] /u, '')));
+  const rows = content.split('\n');
+  if (!rows.some((line) => titles.has(line) || isFooter(line))) return content;
+  return rows
+    .filter((line) => !isFooter(line))
+    .map((line) => titles.get(line) ?? line.replace(/ \[\d+(?:、\d+)*\]/gu, ''))
+    .join('\n')
+    .replace(/\n{3,}/gu, '\n\n')
+    .trimEnd();
+}
+
+export const conversationMessageSchema = z
+  .object({
+    id: z.uuid(),
+    conversationId: conversationIdSchema,
+    clientMessageId: z.uuid().nullable(),
+    role: z.enum(['user', 'assistant', 'system']),
+    content: z.string(),
+    sequence: z.number().int().positive(),
+    createdAt: instant,
+    runId: z.uuid().nullable().default(null),
+    isFinalAnswer: z.boolean().optional(),
+    sources: z.array(savedReference).max(50).default([]),
+  })
+  .transform((message) => {
+    const content =
+      message.role === 'assistant'
+        ? withoutLegacyCitations(message.content, message.sources)
+        : message.content;
+    return { ...message, content, sources: visibleReferences(content, message.sources) };
+  });
 export const messageListQuerySchema = z
   .object({
     beforeSequence: z.coerce.number().int().min(1).max(2147483647).optional(),

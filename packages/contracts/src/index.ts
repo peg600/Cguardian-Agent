@@ -2,6 +2,7 @@ import { z } from 'zod';
 export * from './auctions.js';
 export * from './conversations.js';
 export * from './workflows.js';
+export * from './references.js';
 export * from './forms.js';
 export * from './knowledge.js';
 export * from './lots.js';

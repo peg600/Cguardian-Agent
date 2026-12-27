@@ -398,6 +398,7 @@ describe('workflow repository transaction boundary', () => {
               url: null,
               version: '1',
               excerpt: '证据',
+              originalText: '已核对的规则原文。',
             },
           ],
         },

@@ -180,7 +180,7 @@ describe('v2 session coordination', () => {
     ).rejects.toMatchObject({ code: 'INVALID_PLAN' });
     expect(retrieve).not.toHaveBeenCalled();
   });
-  it('projects the five synthetic painting sessions, numbers sources across sessions and excludes other amounts', async () => {
+  it('projects the five synthetic painting sessions, keeps the evidence for each session and excludes other amounts', async () => {
     const scopes: PolicyScope[] = [];
     const service = engine(async (question, _signal, scope) => {
       if (!scope) throw new Error('missing scope');
@@ -216,7 +216,12 @@ describe('v2 session coordination', () => {
     );
     expect(scopes.map((s) => s.sessionId).sort()).toEqual(paintings.map((p) => p.id).sort());
     expect(b).toMatchObject({ outcome: 'partial', sources: [{ id: 'id1' }, { id: 'id2' }] });
-    expect(b.answer).toMatch(/1000元。 \[1\][\s\S]*2000元。 \[2\]/);
+    expect(b.answer).toMatch(/1000元。[\s\S]*2000元。/u);
+    expect(b.answer).not.toMatch(/来源：|\[\d+\]/u);
+    expect(b.sources.map((s) => s.excerpt)).toEqual([
+      '本场保证金为1000元。',
+      '本场保证金为2000元。',
+    ]);
     expect(b.answer).not.toMatch(/9898|999999/);
     expect(b.answer.match(/未能确认/g)).toHaveLength(3);
   });

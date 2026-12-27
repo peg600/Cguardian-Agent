@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   runEventSchema,
+  visibleReferences,
   workflowRunSchema,
   resumeFormSchema,
   type WorkflowRun,
@@ -191,7 +192,7 @@ export function createWorkflowRepository(pool = createLazyPool()): WorkflowRepos
           ? 'answer.feedback'
           : 'answer.delta';
     await event(client, id, { type, message: answer.answer, taskId: null }, now);
-    for (const source of answer.sources) {
+    for (const source of visibleReferences(answer.answer, answer.sources)) {
       await event(client, id, { type: 'source', message: source.title, taskId: null }, now);
     }
     await event(

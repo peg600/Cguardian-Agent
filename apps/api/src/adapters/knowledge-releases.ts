@@ -70,6 +70,7 @@ export function matchesRelease(source: AnswerSource, doc: Document) {
     source.documentId === doc.documentId &&
     source.version === doc.version &&
     source.title === doc.title &&
+    (!source.originalText || source.originalText === doc.originalTexts?.[source.id]) &&
     source.url === doc.url
   );
 }

@@ -54,6 +54,9 @@ export function currentEvidence(client: PoolClient, answer: AgentAnswer) {
                 r.id === s.id &&
                 r.payload.documentId === s.documentId &&
                 r.payload.version === s.version &&
+                r.payload.title === s.title &&
+                (r.payload.url ?? null) === s.url &&
+                (!s.originalText || r.payload.originalText === s.originalText) &&
                 r.payload.text?.includes(s.excerpt),
             ),
           ),

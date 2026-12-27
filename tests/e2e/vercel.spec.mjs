@@ -125,11 +125,14 @@ test('deployed handler streams the sample answers to the production widget', asy
     await expect(dialog).not.toContainText(/已结束|夏日藏趣|\/events\//u);
     await shortcut('竞买指南');
     await expect(dialog).toContainText('本人有效身份证件', { timeout: 10000 });
-    await dialog.getByText('首次参拍与现场登记', { exact: true }).first().click();
-    await expect(dialog.getByRole('link', { name: '首次参拍与现场登记' })).toHaveAttribute(
+    const guide = dialog.getByRole('link', { name: '首次参拍与现场登记', exact: true });
+    await expect(guide).toBeVisible({ timeout: 10000 });
+    await expect(dialog.getByText('参考资料', { exact: true })).toBeVisible();
+    await expect(guide).toHaveAttribute(
       'href',
-      /buyers-guide\?tabId=offlineAuctionGuide$/,
+      'https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide',
     );
+    await expect(dialog.locator('summary').filter({ hasText: '查看原文' })).toHaveCount(0);
     await shortcut('预约咨询');
     await expect(dialog).toContainText('您想咨询哪个专场', { timeout: 10000 });
     await expect(dialog.getByRole('button', { name: '确认提交' })).toHaveCount(0);

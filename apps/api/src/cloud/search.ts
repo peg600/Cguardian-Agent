@@ -47,6 +47,7 @@ const guideSchema = z.object({
   title: z.string(),
   url: z.string().startsWith('https://www.cguardian.com/help-center/').nullish(),
   text: z.string(),
+  originalText: answerSourceSchema.shape.originalText,
   documentId: z.string(),
   version: z.string(),
   scope: knowledgeScopeSchema,
@@ -69,6 +70,7 @@ function guide(hit: Hit, scope?: PolicyScope, audience?: PolicyRestrictions) {
     version: doc.version,
     url: doc.url ?? null,
     excerpt: doc.text,
+    ...(doc.originalText && { originalText: doc.originalText }),
   });
   return [{ ...source, scope: doc.scope, text: doc.text, score: hit.score }];
 }
@@ -147,8 +149,8 @@ export function createSearch(db: Pool, embed: Embed) {
     const audience = policyAudience(question);
     const matches = rows.flatMap((row) => guide(row, undefined, audience));
     if (matches.length !== 1) return null;
-    const { text, id, documentId, title, version, url, excerpt } = matches[0]!;
-    return { answer: text, source: { id, documentId, title, version, url, excerpt } };
+    const hit = matches[0]!;
+    return { answer: hit.text, source: answerSourceSchema.parse(hit) };
   };
   const retriever: KnowledgeRetriever = {
     async retrieve(query, signal, scope, audience, runtime) {
@@ -169,6 +171,9 @@ export function createSearch(db: Pool, embed: Embed) {
             c.id === s.id &&
             c.documentId === s.documentId &&
             c.version === s.version &&
+            c.url === s.url &&
+            c.title === s.title &&
+            (!s.originalText || s.originalText === c.originalText) &&
             c.text.includes(s.excerpt),
         ),
       );

@@ -20,7 +20,7 @@ type RankingOptions = {
   runtimeOptions?: RuntimeOptions;
   reranker?: KnowledgeReranker | 'gpt' | undefined;
   deadlineAt?: number | undefined;
-  priorSourceIds?: readonly string[];
+  scoped?: boolean;
 };
 export const groundedAnswerSchema = z
   .object({ answer: z.string().min(1).max(12000), citationIds: z.array(z.string()).max(5) })
@@ -211,46 +211,27 @@ export function policyGap(question: string, chunks: readonly KnowledgeChunk[]): 
   return [];
 }
 
-function sourceTitle(chunk: KnowledgeChunk) {
-  return `《${chunk.title}》（${chunk.version}）`;
-}
-
 function renderPolicy(
   points: PolicySentence[],
   mode: PolicyLayout['mode'],
   clarification: keyof typeof followUp,
-  priorSourceIds: readonly string[] = [],
 ): AgentAnswer {
   if (!points.length) return unclearPolicy;
   const chunks = [...new Map(points.map((p) => [p.chunk.id, p.chunk])).values()];
   const sources = chunks.map((c) => answerSourceSchema.parse({ ...c, excerpt: c.text }));
-  const citationIds = [...new Set([...priorSourceIds, ...chunks.map((c) => c.id)])];
-  const groups = new Map<string, Map<string, Set<number>>>();
-  const references = new Map<string, Set<number>>();
+  const groups = new Map<string, Set<string>>();
   for (const point of points) {
-    const index = citationIds.indexOf(point.chunk.id) + 1;
-    const title = sourceTitle(point.chunk);
-    const refs = references.get(title) ?? new Set<number>();
-    refs.add(index);
-    references.set(title, refs);
     const aspect = aspectLabels[aspectOf(point.text)];
-    const heading = mode === 'separate' ? title : aspect;
+    // Keep differing conditions under their own headings. Source links belong to the reference list.
+    const heading = mode === 'separate' ? point.chunk.title : aspect;
     const line = mode === 'separate' ? aspect + '：' + point.text : point.text;
-    const lines = groups.get(heading) ?? new Map<string, Set<number>>();
-    const ids = lines.get(line) ?? new Set<number>();
-    ids.add(index);
-    lines.set(line, ids);
+    const lines = groups.get(heading) ?? new Set<string>();
+    lines.add(line);
     groups.set(heading, lines);
   }
-  const answer = [...groups].map(([heading, lines]) => {
-    const text = [...lines].map(([line, ids]) => `${line} [${[...ids].join('、')}]`);
-    return mode === 'separate' ? [heading, ...text].join('\n') : `${heading}：${text.join(' ')}`;
-  });
-  if (mode === 'combine')
-    answer.push(
-      '来源：' +
-        [...references].map(([title, ids]) => `[${[...ids].join('、')}] ${title}`).join('；'),
-    );
+  const answer = [...groups].map(([heading, lines]) =>
+    mode === 'separate' ? [heading, ...lines].join('\n') : heading + '：' + [...lines].join(' '),
+  );
   return { answer: [...answer, followUp[clarification]].filter(Boolean).join('\n\n'), sources };
 }
 
@@ -300,7 +281,7 @@ function presentPolicy(
   points: PolicySentence[],
   layout: PolicyLayout | null,
   question: string,
-  priorSourceIds?: readonly string[],
+  scoped?: boolean,
 ): AgentAnswer {
   if (!points.length) return unclearPolicy;
   const byId = new Map(points.map((p) => [p.id, p]));
@@ -348,14 +329,14 @@ function presentPolicy(
     for (const point of points) kept.add(point);
   }
   if (
-    (priorSourceIds || delegatedPickup.test(question)) &&
+    (scoped || delegatedPickup.test(question)) &&
     policyGap(
       question,
       [...kept].map((p) => ({ ...p.chunk, text: p.text })),
     ).length
   )
     return unclearPolicy;
-  return renderPolicy([...kept], mode, clarification, priorSourceIds);
+  return renderPolicy([...kept], mode, clarification);
 }
 
 async function answerPolicy(
@@ -366,7 +347,7 @@ async function answerPolicy(
   model: StructuredModel,
   signal: AbortSignal,
   deadlineAt = Infinity,
-  priorSourceIds?: readonly string[],
+  scoped?: boolean,
 ): Promise<AgentAnswer> {
   const matches = (c: KnowledgeChunk) =>
     topics.some((topic) => topic.test(c.text) || topic.test(c.title));
@@ -390,7 +371,7 @@ async function answerPolicy(
   // Layout is optional. Leave time to revalidate the sources and persist the answer.
   const layoutTimeoutMs = process.env.AUCTION_PROFILE === 'vercel' ? 7_000 : 3_500;
   if (candidates.length < 2 || deadlineAt - Date.now() < layoutTimeoutMs + 1000)
-    return presentPolicy(points, null, question, priorSourceIds);
+    return presentPolicy(points, null, question, scoped);
   try {
     const layout = await bounded(signal, layoutTimeoutMs, (requestSignal) =>
       model.generate(
@@ -403,10 +384,10 @@ async function answerPolicy(
       ),
     );
     checkAbort(signal);
-    return presentPolicy(points, layout, question, priorSourceIds);
+    return presentPolicy(points, layout, question, scoped);
   } catch {
     checkAbort(signal);
-    return presentPolicy(points, null, question, priorSourceIds);
+    return presentPolicy(points, null, question, scoped);
   }
 }
 export function validateGroundedAnswer(
@@ -634,7 +615,7 @@ async function answerFromEvidence(
       model,
       signal,
       ranking.deadlineAt,
-      ranking.priorSourceIds,
+      ranking.scoped,
     );
     await recordOperation('chain', 'tool.knowledge', startedAt, {
       metadata: { fast, chunks: chunks.length, sources: result.sources.length, extractive: true },

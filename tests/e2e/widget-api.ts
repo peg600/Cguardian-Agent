@@ -176,10 +176,9 @@ export class WidgetApi {
     this.event('run.waiting_input');
   }
 
-  finishSideQuestion() {
+  // Read sources through the saved message. Streaming previews do not contain them.
+  finishAnswer(content: string, sources: ConversationMessage['sources']) {
     const run = this.runs[0]!;
-    const content = '请携带提货授权书。';
-    this.event('answer.delta', content);
     run.status = 'completed';
     this.messages.push({
       id: randomUUID(),
@@ -191,16 +190,7 @@ export class WidgetApi {
       isFinalAnswer: true,
       createdAt: now(),
       sequence: this.messages.length + 1,
-      sources: [
-        {
-          id: 'entry',
-          documentId: 'pickup',
-          title: '提货说明',
-          version: 'v1',
-          url: null,
-          excerpt: '委托他人代领需提供签署的提货授权书。',
-        },
-      ],
+      sources,
     });
     this.event('run.completed');
   }

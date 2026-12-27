@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { MemorySaver } from '@langchain/langgraph';
 import { z } from 'zod';
+import { visibleReferences, type AnswerSource } from '@auction/contracts';
 import { createCheckpointedEngine } from '../agent/engine.js';
 import { customerResponse } from '../agent/customer-response.js';
 import { compactCatalogue } from '../agent/catalogue-memory.js';
@@ -86,17 +87,13 @@ export class Conversation {
 
   private async process(request: Request) {
     const steps: string[] = [];
-    const reply = (
-      answer: string,
-      sources: { title: string; excerpt: string }[] = [],
-      choices?: string[],
-    ) => {
+    const reply = (answer: string, sources: AnswerSource[] = [], choices?: string[]) => {
       const draft = this.pending?.forms.current();
       const fields = draft?.fields;
       return {
         sessionId: this.id,
         answer: displayText(answer),
-        sources: sources.map(({ title, excerpt }) => ({ title, excerpt })),
+        sources: visibleReferences(displayText(answer), sources),
         steps: [...new Set(steps)],
         ...(choices && { choices }),
         ...(fields && {

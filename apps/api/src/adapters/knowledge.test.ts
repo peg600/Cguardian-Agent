@@ -97,6 +97,21 @@ describe('knowledge evidence and adapter boundaries', () => {
       normalizeRetrieval(payload([rawChunk, rawChunk]), { sources: [source] }, ['dataset'], now),
     ).toHaveLength(1);
   });
+  it('quotes only the reviewed passage for the matching document and chunk', () => {
+    const manifest = sourceManifestSchema.parse({
+      sources: [{ ...source, originalTexts: { chunk: '已核对的测试原文。' } }],
+    });
+    const input = {
+      code: 0,
+      data: {
+        chunks: [rawChunk, { ...rawChunk, id: 'other', originalText: '来自检索接口的文本' }],
+      },
+    };
+    const results = normalizeRetrieval(input, manifest, ['dataset'], now);
+    expect(results.find((c) => c.id === 'chunk')?.originalText).toBe('已核对的测试原文。');
+    expect(results.find((c) => c.id === 'other')).toBeDefined();
+    expect(results.find((c) => c.id === 'other')?.originalText).toBeUndefined();
+  });
   it('rejects HTTP-success business errors and malformed payloads', () => {
     for (const value of [
       { code: 102, data: { chunks: [] } },
@@ -155,7 +170,8 @@ describe('knowledge evidence and adapter boundaries', () => {
     ]) {
       expect(result.answer).toContain('仅适用于甲场。');
       expect(result.answer).toContain('保证金七个工作日内退还；竞得者须先结清款项。');
-      expect(result.answer).toContain('甲场须知');
+      expect(result.answer).not.toContain('甲场须知');
+      expect(result.sources[0]?.title).toBe('甲场须知');
       expect(result.answer).not.toContain('请提供该场规则公告');
       expect(result.sources).toMatchObject([{ id: chunk.id, version: 'v1', excerpt: clause }]);
     }
@@ -261,12 +277,12 @@ describe('knowledge evidence and adapter boundaries', () => {
       { retrieve: async () => [rate, phase, seller] },
       signal(),
     );
-    expect(result.answer).toContain(`费用标准：${rate.text} [1]`);
-    expect(result.answer).toContain('期限与起算：两阶段分别从各阶段结束日计算。 [2]');
-    expect(result.answer).toContain('例外情况：买卖抵扣不适用。 [2]');
+    expect(result.answer).toContain(`费用标准：${rate.text}`);
+    expect(result.answer).toContain('期限与起算：两阶段分别从各阶段结束日计算。');
+    expect(result.answer).toContain('例外情况：买卖抵扣不适用。');
     expect(result.answer.match(/16\.5%/gu)).toHaveLength(1);
-    expect(result.answer).toContain('[1] 《买方佣金优惠计划》');
-    expect(result.answer).toContain('[2] 《两阶段安排》');
+    expect(result.answer).not.toMatch(/来源：|\[\d+\]|《买方佣金优惠计划》/u);
+    expect(result.sources.map((s) => s.title)).toEqual(['买方佣金优惠计划', '两阶段安排']);
     expect(result.sources.map((s) => s.id)).toEqual([rate.id, phase.id]);
   });
 
@@ -292,16 +308,12 @@ describe('knowledge evidence and adapter boundaries', () => {
       { retrieve: async () => sources },
       signal(),
     );
-    expect(result.answer).toContain(
-      '《即刻拍须知》（v1）\n费用标准：即刻拍的保证金为 500 元。 [1]',
-    );
-    expect(result.answer).toContain(
-      '《现场须知》（v1）\n费用标准：现场拍卖的保证金为 2 万元。 [2]',
-    );
+    expect(result.answer).toContain('即刻拍须知\n费用标准：即刻拍的保证金为 500 元。');
+    expect(result.answer).toContain('现场须知\n费用标准：现场拍卖的保证金为 2 万元。');
     expect(result.answer).toContain('您参加的是哪种拍卖方式');
   });
 
-  it('answers a buyer early-payment question with one shared guide title and no seller fees even when the model is unavailable', async () => {
+  it('answers a buyer early-payment question with one shared guide and no seller fees even when the model is unavailable', async () => {
     const plan = {
       ...chunk,
       title: '北京买方佣金优惠计划',
@@ -331,7 +343,8 @@ describe('knowledge evidence and adapter boundaries', () => {
     expect(result.answer).toContain('16.5%');
     expect(result.answer).toContain('各自结束日起算');
     expect(result.answer).toContain('买卖抵扣不适用');
-    expect(result.answer.match(/《北京买方佣金优惠计划》/gu)).toHaveLength(1);
+    expect(new Set(result.sources.map((s) => s.title))).toEqual(new Set([plan.title]));
+    expect(result.answer).not.toContain('来源：');
     expect(result.answer).not.toMatch(/委托人|请提供|滞纳金/u);
     expect(result.sources.map((s) => s.id).sort()).toEqual(['chunk', 'phase']);
   });

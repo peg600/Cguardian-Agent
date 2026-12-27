@@ -47,12 +47,30 @@ export async function guideSamples(now: Date) {
       aliases.add(question);
     }
     const url = doc.url.startsWith('https://www.cguardian.com/help-center/') ? doc.url : null;
-    return doc.chunks.map((text, i) => ({
-      id: documentId + '-' + i,
-      kind: 'guide',
-      body: title + ' ' + text,
-      payload: { documentId, version, title, scope, effectiveAt, expiresAt, text, url, questions },
-    }));
+    const ids = doc.chunks.map((_, i) => documentId + '-' + i);
+    if (Object.keys(source.originalTexts ?? {}).some((id) => !ids.includes(id)))
+      throw Error('Guide original does not match a chunk');
+    return doc.chunks.map((text, i) => {
+      const id = ids[i]!;
+      const originalText = source.originalTexts?.[id];
+      return {
+        id,
+        kind: 'guide',
+        body: title + ' ' + text,
+        payload: {
+          documentId,
+          version,
+          title,
+          scope,
+          effectiveAt,
+          expiresAt,
+          text,
+          url,
+          questions,
+          ...(originalText && { originalText }),
+        },
+      };
+    });
   });
   if (!guides.length) throw Error('No current demo guides');
   return guides;
@@ -70,6 +88,17 @@ export const localFaq: ReviewedFaqLookup = async (question, signal) => {
       appliesTo(payload.scope, undefined, policyAudience(question)),
   );
   if (!hit) return null;
-  const { text, documentId, title, version, url } = hit.payload;
-  return { answer: text, source: { id: hit.id, documentId, title, version, url, excerpt: text } };
+  const { text, documentId, title, version, url, originalText } = hit.payload;
+  return {
+    answer: text,
+    source: {
+      id: hit.id,
+      documentId,
+      title,
+      version,
+      url,
+      excerpt: text,
+      ...(originalText && { originalText }),
+    },
+  };
 };

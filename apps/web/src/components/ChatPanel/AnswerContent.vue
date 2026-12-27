@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed } from 'vue'
-import type { ConversationMessage } from '@auction/contracts'
+import { visibleReferences, type ConversationMessage } from '@auction/contracts'
 import { splitAnswerLinks } from '../../composables/answerLinks'
 import ChatIcon from './ChatIcon.vue'
 
@@ -20,15 +20,16 @@ const lines = computed(() =>
       }
     })
 )
-function sourceLink(value: string | null) {
-  if (!value) return
-  try {
-    const url = new URL(value)
-    if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return url.href
-  } catch {
-    return undefined
+const references = computed(() => {
+  const groups = new Map<string, { key: string; title: string; url: string | null; quotes: string[] }>()
+  for (const source of visibleReferences(props.content, props.sources ?? [])) {
+    const key = JSON.stringify([source.documentId, source.version, source.url])
+    const group = groups.get(key) ?? { key, title: source.title, url: source.url, quotes: [] as string[] }
+    if (source.originalText) group.quotes.push(source.originalText)
+    groups.set(key, group)
   }
-}
+  return [...groups.values()]
+})
 </script>
 
 <template>
@@ -43,21 +44,17 @@ function sourceLink(value: string | null) {
       <span v-if="line.status" class="status" :class="{ live: line.status === '进行中' }">{{ line.status }}</span>
     </span>
   </div>
-  <details v-if="sources?.length" class="sources">
-    <summary>
-      <ChatIcon name="document" /><span>{{
-        sources.length === 1 ? sources[0]?.title : '查看依据（' + sources.length + '）'
-      }}</span
-      ><ChatIcon name="chevron" />
-    </summary>
-    <div v-for="item in sources" :key="item.id" class="excerpt">
-      <a v-if="sourceLink(item.url)" :href="sourceLink(item.url)" target="_blank" rel="noopener noreferrer">{{
-        item.title
-      }}</a>
-      <strong v-else-if="sources.length > 1">{{ item.title }}</strong>
-      <div>{{ item.excerpt }}</div>
+  <section v-if="references.length" class="sources" aria-label="参考资料">
+    <div class="source-label"><ChatIcon name="document" />参考资料</div>
+    <div v-for="item in references" :key="item.key" class="reference">
+      <a v-if="item.url" :href="item.url" target="_blank" rel="noopener noreferrer">{{ item.title }}</a>
+      <span v-else>{{ item.title }}</span>
+      <details v-if="item.quotes.length">
+        <summary>查看原文<ChatIcon name="chevron" /></summary>
+        <blockquote v-for="quote in item.quotes" :key="quote">{{ quote }}</blockquote>
+      </details>
     </div>
-  </details>
+  </section>
 </template>
 
 <style scoped>
@@ -116,31 +113,37 @@ function sourceLink(value: string | null) {
   padding-top: 9px;
   font-size: 14px;
 }
+.source-label,
 summary {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  color: var(--chat-secondary);
+  font-size: 13px;
+}
+.source-label svg {
+  font-size: 16px;
+}
+.reference {
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+summary {
+  width: fit-content;
   cursor: pointer;
   list-style: none;
-  color: var(--color-primary);
+  padding-block: 3px;
 }
 summary::-webkit-details-marker {
   display: none;
 }
-summary svg {
-  flex: none;
-  font-size: 17px;
-}
-summary svg:last-child {
-  margin-left: auto;
-  color: var(--chat-secondary);
-  font-size: 14px;
-}
-details[open] summary svg:last-child {
+details[open] summary svg {
   transform: rotate(90deg);
 }
-.excerpt {
-  margin: 8px 0;
+blockquote {
+  margin: 4px 0 8px;
+  border-left: 2px solid var(--chat-border);
+  padding-left: 10px;
   color: var(--chat-secondary);
   font-size: 13px;
   white-space: pre-wrap;

@@ -225,6 +225,7 @@ describe('scoped recommendations', () => {
       if (!accepted) expect(() => synthesize(synthesis, inputs, [0])).toThrow();
       expect(answer.answer.includes('已核实支持网络参与')).toBe(accepted);
       expect(answer.answer.includes(sourceUrl)).toBe(accepted);
+      expect(answer.answer).not.toContain(source.excerpt);
       expect(answer.sources).toEqual(accepted ? [source] : []);
       expect(answer.answer).not.toContain(base.answer);
     }

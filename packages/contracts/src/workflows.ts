@@ -9,7 +9,9 @@ export const answerSourceSchema = z.object({
   title: z.string().max(300),
   url: z.url().nullable(),
   version: z.string().max(100),
+  // Retrieval evidence is used for version checks and can be an editorial summary.
   excerpt: z.string().max(2000),
+  originalText: z.string().trim().min(1).max(2000).optional(),
 });
 export const runStatusSchema = z.enum([
   'queued',

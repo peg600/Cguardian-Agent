@@ -146,7 +146,7 @@ it.skipIf(!connectionString)(
       const faq = await offline.findReviewedFaq(' 第一次参拍需要准备哪些材料？ ', signal);
       expect(faq?.answer).toContain('本人有效身份证件');
       expect(faq?.source.url).toContain('www.cguardian.com/help-center/');
-      expect(faq?.source.excerpt).toBe(faq?.answer);
+      expect(faq?.source.originalText).toBeUndefined();
       expect(
         await offline.findReviewedFaq('第一次参拍需要准备哪些材料？下周有拍卖吗？', signal),
       ).toBeNull();
@@ -213,6 +213,9 @@ it.skipIf(!connectionString)(
         expect(stream.body).toContain('run.completed');
         const history = await app.inject({ url: path + '/messages', headers });
         expect(history.body).toContain(expected);
+        expect(history.body).not.toContain('"excerpt"');
+        expect(stream.body).not.toContain('"excerpt"');
+        expect(history.body).not.toContain('auction.example.com');
         if (
           content.includes('有无书画') ||
           content.includes('保证金是多少') ||
@@ -249,7 +252,12 @@ it.skipIf(!connectionString)(
           expect(operations).toEqual([]);
         }
         if (content === '第一次参拍需要准备哪些材料？') {
-          expect(history.body).toContain('offlineAuctionGuide');
+          const { sources } = history.json().data.at(-1);
+          expect(sources).toEqual([
+            expect.objectContaining({ url: expect.stringContaining('offlineAuctionGuide') }),
+          ]);
+          expect(sources[0]).not.toHaveProperty('originalText');
+          expect(history.body.match(/本人有效身份证件/gu)).toHaveLength(1);
           expect(operations).toEqual([]);
         }
         const duplicate = await post(path + '/messages', input);
@@ -283,6 +291,25 @@ it.skipIf(!connectionString)(
         expect(last.role).toBe('assistant');
         return last.content;
       };
+
+      const quote = '仅限测试的原文片段，与问答内容分开保存。';
+      await pool.query(
+        "UPDATE guardian_demo.search SET payload=jsonb_set(payload,'{originalText}',to_jsonb($1::text)) WHERE kind='guide' AND id='guardian-registration-0'",
+        [quote],
+      );
+      try {
+        const path = await newChat();
+        await send(path, '第一次参拍需要准备哪些材料？');
+        const history = await app.inject({ url: path, headers });
+        expect(history.json().data.at(-1).sources).toEqual([
+          expect.objectContaining({ originalText: quote }),
+        ]);
+        expect(history.body).not.toContain('"excerpt"');
+      } finally {
+        await pool.query(
+          "UPDATE guardian_demo.search SET payload=payload-'originalText' WHERE kind='guide' AND id='guardian-registration-0'",
+        );
+      }
 
       // Fix just the clock at the end of the porcelain session. Worker heartbeats use real timers.
       const porcelain = await pool.query<{ ends_at: Date }>(
