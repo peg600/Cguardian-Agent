@@ -41,9 +41,17 @@ function memoryForPlanner(
   if (last && canRecall(last, now)) {
     // Database identifiers stay in trusted lookup code. Never send a partial
     // numbered list: it could change the meaning of "the second session".
-    const items = last.items.map(({ title, itemCode }) => ({
+    const items = last.items.map(({ title, itemCode, artistName, city, startsAt, endsAt }) => ({
       title: redactContacts(title),
       ...(itemCode && { itemCode }),
+      ...(artistName && { artistName: redactContacts(artistName) }),
+      ...(city && { city: redactContacts(city) }),
+      ...(startsAt &&
+        endsAt && {
+          time: [startsAt, endsAt].map((t) =>
+            new Date(Date.parse(t) + 28800000).toISOString().slice(0, 16),
+          ),
+        }),
     }));
     const value = {
       preferences,

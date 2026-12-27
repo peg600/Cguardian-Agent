@@ -16,34 +16,26 @@
       "title": "预展说明",
       "url": "https://auction.example.com/guide/preview",
       "kind": "guide",
-      "chunks": [
-        "预展是正式开拍前供访客查看作品的活动。",
-        "现场可向工作人员索取图录。"
-      ]
+      "chunks": ["预展是正式开拍前供访客查看作品的活动。", "现场可向工作人员索取图录。"]
     },
     {
       "title": "墨韵清赏竞买说明",
       "url": "https://auction.example.com/guide/ink",
       "kind": "guide",
-      "chunks": [
-        "墨韵清赏专场竞买保证金为 2300 元。",
-        "仅适用于墨韵清赏专场。"
-      ]
+      "chunks": ["墨韵清赏专场竞买保证金为 2300 元。", "仅适用于墨韵清赏专场。"]
     },
     {
       "title": "秋季预展时段",
       "url": "https://auction.example.com/guide/preview",
       "kind": "schedule",
-      "chunks": [
-        "预展开放时间为每日十时至十七时。请提前安排。"
-      ]
+      "chunks": ["预展开放时间为每日十时至十七时。请提前安排。"]
     },
     {
       "title": "首次参拍与现场登记",
       "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide",
       "kind": "guide",
       "chunks": [
-        "第一次到现场参拍，请携带本人有效身份证件，首次登记需要您本人办理。\n\n1. 在现场办理竞买登记，签署竞买协议。\n2. 按该场要求交纳保证金，办理竞买号牌。\n\n如果您打算在线出价，您想跟拍现场拍卖，还是参加纯网络拍卖？两种方式的号牌申请流程有所不同。"
+        "首次现场竞买登记须由竞买人本人办理，不能只凭他人代带的证件完成登记。请携带本人有效身份证件，到现场签署竞买协议，按该场要求交纳保证金后领取竞买号牌。"
       ],
       "questions": [
         "第一次参拍需要准备哪些材料",
@@ -81,18 +73,14 @@
       "chunks": [
         "请先确认该专场是否接受电话委托。下载对应拍卖会的授权书，填写拍品图录号和名称，由本人签名，并按要求提交保证金付款凭证。"
       ],
-      "questions": [
-        "电话委托需要哪些材料",
-        "怎么办理电话委托",
-        "怎么申请电话委托"
-      ]
+      "questions": ["电话委托需要哪些材料", "怎么办理电话委托", "怎么申请电话委托"]
     },
     {
       "title": "同步拍卖如何申请网络号牌",
       "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=syncBidAuctionGuide",
       "kind": "guide",
       "chunks": [
-        "如果您想在线跟拍现场拍卖，可以在官网或嘉德 App 的“竞买号牌”中选择拍卖会，也可以从专场详情申请网络号牌。完成身份认证、签约和保证金交纳后，请在号牌下核对可用竞买额度。"
+        "想在手机上跟随现场拍卖出价，可以申请同步竞投。请先核对目标专场是否开放此方式。\n\n1. 在中国嘉德 App 或官网进入“竞买号牌”，选择对应拍卖会，也可从专场详情申请网络号牌。\n2. 完成身份认证、签约并交纳保证金。\n3. 核对号牌下的可用竞买额度，开拍后跟随直播实时出价。"
       ],
       "questions": [
         "同步拍卖怎么申请网络号牌",
@@ -107,7 +95,7 @@
       "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineAuctionGuide",
       "kind": "guide",
       "chunks": [
-        "参加纯网络拍卖，请提前完善网络账户资料、按该场要求交纳保证金，并为对应拍卖会申请网络号牌。审核结果请留意短信或邮件，报名截止时间以该场公告为准。"
+        "参加纯网络拍卖（E-BIDDING），请提前 24 小时完善网络账户资料并交纳保证金，再为对应拍卖会申请网络号牌。审核结果请留意短信或邮件，报名截止时间以该场公告为准。"
       ],
       "questions": [
         "网络拍卖怎么参加",
@@ -123,11 +111,9 @@
       "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineAuctionGuide",
       "kind": "guide",
       "chunks": [
-        "网络拍卖中，您可以为目标拍品设定最高预先出价。系统会按竞价阶梯代为出价。修改或撤销限制请查看该场的网络拍卖指南。"
+        "纯网络拍卖（E-BIDDING）可以在目标拍品落槌前设定最高预先出价，由系统按竞价阶梯代为出价。该件开始拍卖后可以修改预先出价，但不能删除。同步竞投的修改截止时间另有规定。"
       ],
-      "questions": [
-        "网络拍卖可以提前出价吗"
-      ]
+      "questions": ["网络拍卖可以提前出价吗"]
     },
     {
       "title": "保税拍品提货",
@@ -136,21 +122,16 @@
       "chunks": [
         "图录中标明保税的拍品不能在拍卖现场直接提取。请先向嘉德客服确认提货地点、预约安排，以及进口或暂存的办理要求。"
       ],
-      "questions": [
-        "保税拍品能在现场提货吗"
-      ]
+      "questions": ["保税拍品能在现场提货吗"]
     },
     {
       "title": "内地业务开票说明",
       "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=InvoiceDescription",
       "kind": "guide",
       "chunks": [
-        "办理嘉德内地业务发票时，请核对抬头与买受人姓名是否一致。个人抬头通常可在中国嘉德 App 中办理。公司委托个人竞买时，请先核对单位委托和开票材料。"
+        "内地业务请在付款当月办理发票，抬头与买受人姓名须一致。个人抬头一般可在中国嘉德 App 开具，嘉德 BLUE 买家先完成实名认证。若需全额发票，需由买受人全额支付。"
       ],
-      "questions": [
-        "拍品成交后怎么开发票",
-        "个人怎么开发票"
-      ]
+      "questions": ["拍品成交后怎么开发票", "个人怎么开发票"]
     },
     {
       "title": "嘉德 BLUE 即刻拍参与方式",
@@ -159,10 +140,7 @@
       "chunks": [
         "嘉德 BLUE 即刻拍在中国嘉德 App 内参加，使用即刻拍专属账户。参加其他线上拍卖时，请另按对应拍卖会要求办理认证。"
       ],
-      "questions": [
-        "即刻拍怎么参加",
-        "怎么参加即刻拍"
-      ]
+      "questions": ["即刻拍怎么参加", "怎么参加即刻拍"]
     },
     {
       "title": "买家文件下载",
@@ -171,10 +149,7 @@
       "chunks": [
         "在嘉德官网的“购买”栏目进入“文件下载”，可以找到电话委托竞投授权书、提货授权书和代付款确认书。请核对拍卖会及举办主体，个人与单位委托使用的模板不同。"
       ],
-      "questions": [
-        "哪里可以下载提货授权书",
-        "提货授权书在哪里下载"
-      ]
+      "questions": ["哪里可以下载提货授权书", "提货授权书在哪里下载"]
     },
     {
       "title": "藏品送拍与预约看件",
@@ -183,12 +158,7 @@
       "chunks": [
         "线上送拍可以通过嘉德官网列出的征集邮箱或官方企业微信提交藏品清晰照片和联系方式。若需进一步查看实物，业务人员会与您联系。请勿在此对话中发送个人联系方式。"
       ],
-      "questions": [
-        "我有藏品想送拍",
-        "怎么送拍",
-        "如何送拍",
-        "藏品怎么送拍"
-      ]
+      "questions": ["我有藏品想送拍", "怎么送拍", "如何送拍", "藏品怎么送拍"]
     },
     {
       "title": "核实征集渠道",
@@ -197,9 +167,94 @@
       "chunks": [
         "核实藏品征集信息时，请从中国嘉德官网、官方 App 或“中国嘉德拍卖”微信公众号查询征集公告，通过官网列出的联系方式核实对方身份。"
       ],
-      "questions": [
-        "怎么核实征集信息",
-        "如何核实征集渠道"
+      "questions": ["怎么核实征集信息", "如何核实征集渠道"]
+    },
+    {
+      "title": "网络拍卖剩余保证金退还",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineBidNeedKnow",
+      "kind": "guide",
+      "chunks": [
+        "纯网络拍卖（E-BIDDING）的剩余保证金需要您申请退回。申请时应没有正在竞买的拍品，也没有对嘉德及其关联机构的欠款。若有成交，先抵扣购买价款。嘉德审核后，实际到账时间取决于银行处理，指南未说明固定天数或是否退回原付款账户。"
+      ]
+    },
+    {
+      "title": "网络拍卖保证金与竞买额度",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineBidNeedKnow",
+      "kind": "guide",
+      "chunks": [
+        "纯网络拍卖（E-BIDDING）的保证金从人民币 5,000 元起，按 5,000 元的整数倍追加，总竞买额度为保证金的 5 倍。这一标准不适用于嘉德 BLUE 即刻拍。"
+      ]
+    },
+    {
+      "title": "限时网络拍卖结拍方式",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineBidNeedKnow",
+      "kind": "guide",
+      "chunks": [
+        "限时网络拍卖采用独立结拍时，如果一件拍品结束前最后 2 分钟内有新出价，该件会延时，其他拍品仍独立结拍。顺序拍卖则要等上一件结束后才轮到下一件。"
+      ]
+    },
+    {
+      "title": "同步竞投出价与成交确认",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=syncBidAuctionGuide",
+      "kind": "guide",
+      "chunks": [
+        "同步拍卖可以跟随直播实时出价，也能提前设置最高委托价，由系统按竞价阶梯出价。目标拍品前面第五个号码一旦开拍，就不能再修改或撤销该件的委托价。成交后可在官网或 App 消息中心查看电子成交确认书或拍卖笔录。"
+      ]
+    },
+    {
+      "title": "北京普通线下拍卖成交结算",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=offlineBidNeedKnow",
+      "kind": "guide",
+      "chunks": [
+        "北京普通线下拍卖成交后，请自成交日起 30 日内付清落槌价、佣金及其他应付费用，并领取拍品。佣金优惠另有期限，不能按这 30 日计算。"
+      ]
+    },
+    {
+      "title": "北京买方佣金及分阶段优惠",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=commissionPlan",
+      "kind": "guide",
+      "chunks": [
+        "自 2026 年 11 月北京秋拍起，买方佣金通常按落槌价的 18% 计算。在对应拍卖会结束后第 15 日（含）内付清当期购买价款可按 16.5% 计算，第 16 日起按 18% 计算。分两阶段拍卖的，两期从各自结束日分别起算。即刻拍及买卖抵扣不适用这项优惠。具体请以该场公告为准。"
+      ]
+    },
+    {
+      "title": "自行提货与委托代领手续",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=deliverInstructions",
+      "kind": "guide",
+      "chunks": [
+        "自行提货请携带提货单和本人证件原件。委托他人代领需备好提货单、双方签署的提货授权书、买受人证件复印件、代理人证件原件及复印件，并配合电话核实。可在中国嘉德 App 申请运输，包装、搬运及保险等费用请按具体安排确认。"
+      ]
+    },
+    {
+      "title": "北京普通拍品提货时间及地点",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=deliverInstructions",
+      "kind": "guide",
+      "chunks": [
+        "北京普通拍品在拍卖会期间可到会场提货。会后请在工作日 09:30–12:00 或 14:00–17:30 前往北京王府井大街 1 号嘉德艺术中心，先到三层结算中心领单，再到 B2 层取件。外库存放的大型拍品需提前 3 个工作日预约，保税拍品另有安排。"
+      ]
+    },
+    {
+      "title": "嘉德 BLUE 即刻拍额度及付款",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=instantBidGuide",
+      "kind": "guide",
+      "chunks": [
+        "嘉德 BLUE 即刻拍保证金按 5,000 元整数倍充值，竞买额度为保证金的 10 倍。成交后请在 72 小时内结算。除特别标注外，付清后 15 个工作日内发货，包邮限中国大陆。自提或不包邮的拍品请核对详情。"
+      ]
+    },
+    {
+      "title": "个人代公司竞买的内地开票材料",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=InvoiceDescription",
+      "kind": "guide",
+      "chunks": [
+        "内地业务请在付款当月办理发票。个人代公司竞买后需开具公司抬头发票的，请由公司账户全额转账并注明用途，最迟在结算当月提交单位授权委托书和相关签章原件。香港业务的开票安排另行确认。"
+      ]
+    },
+    {
+      "title": "保税拍品预约及进口期限",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=bondedItemsBidNeedKnow",
+      "kind": "guide",
+      "chunks": [
+        "保税拍品不能在拍卖现场提取。付清价款后一般在香港提货，需提前 3 个工作日预约。如需进口或暂存内地保税仓库，请于成交后 10 个工作日内联系嘉德客服。"
       ]
     }
   ]

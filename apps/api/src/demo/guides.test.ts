@@ -7,8 +7,8 @@ it('keeps all guide summaries and FAQ answers out of public quotations', async (
   vi.useFakeTimers({ toFake: ['Date'], now });
   try {
     const samples = await guideSamples(now);
-    expect(samples).toHaveLength(20);
-    expect(new Set(samples.map((s) => s.payload.documentId)).size).toBe(16);
+    expect(samples).toHaveLength(31);
+    expect(new Set(samples.map((s) => s.payload.documentId)).size).toBe(27);
     const links = new Set<string>();
     const signal = new AbortController().signal;
     let aliases = 0;
@@ -36,7 +36,7 @@ it('keeps all guide summaries and FAQ answers out of public quotations', async (
         aliases++;
       }
     }
-    expect(links.size).toBe(9);
+    expect(links.size).toBe(13);
     expect(aliases).toBe(44);
   } finally {
     vi.useRealTimers();

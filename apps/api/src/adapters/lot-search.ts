@@ -67,7 +67,15 @@ function filters(q: LotQuery, refs: LotReference[], sessionIds?: readonly string
       ...(q.excludeItemCodes?.length ? [{ terms: { itemCode: q.excludeItemCodes } }] : []),
     ],
     must: q.text
-      ? [{ multi_match: { query: q.text, fields: ['title^3', 'catalogueText'], operator: 'and' } }]
+      ? [
+          {
+            multi_match: {
+              query: q.text,
+              fields: ['title^3', 'artistName', 'catalogueText'],
+              operator: 'and',
+            },
+          },
+        ]
       : [],
   };
 }

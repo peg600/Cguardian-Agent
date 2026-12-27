@@ -16,6 +16,8 @@ export function projectSchedule(lists: Schedule[]) {
   for (const { sessions, schedule, mode } of lists) {
     const recommend = mode === 'recommend';
     const topic = schedule.topic ?? '';
+    if (schedule.related && sessions.length)
+      notes.add(`${topic}按相关门类推荐，具体拍品请核对专场图录。`);
     if (schedule.preferenceFilter)
       notes.add(`已按${schedule.preferenceFilter}筛选，具体年代和估价请以拍品图录为准。`);
     if (!sessions.length) {
@@ -91,7 +93,7 @@ export function mergedSessionAt(results: AgentAnswer[], content: string, index: 
   if (containsSchedule(content, projected.answer)) return projected.sessions[index];
 }
 
-function sectionsFor(results: AgentAnswer[]) {
+export function sectionsFor(results: AgentAnswer[]) {
   const lists = results.map(asSchedule).filter((s) => !!s);
   const unified = sameScheduleEvent(lists);
   const groups = new Map<string, Schedule[]>();

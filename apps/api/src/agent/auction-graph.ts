@@ -255,6 +255,16 @@ export async function executeAuction(
         kind: 'session_list',
         mode: 'detail',
         sessions: [ref],
+        timing: {
+          startsAt: s.startsAt,
+          endsAt: s.endsAt,
+          ...(event.previewStartsAt &&
+            event.previewEndsAt && {
+              preview: { startsAt: event.previewStartsAt, endsAt: event.previewEndsAt },
+            }),
+          city: event.city,
+          ...(s.hall && { hall: auctionPlace(s.hall, s.isDemo) }),
+        },
         total: 1,
       });
       const text = [
@@ -266,9 +276,6 @@ export async function executeAuction(
           ? [`拍卖会预展 ${auctionTime(event.previewStartsAt, event.previewEndsAt)}`]
           : []),
         ...(s.lotCount !== null ? [`收录拍品 ${s.lotCount} 件`] : []),
-        s.status === 'ended'
-          ? '如需了解拍后事项，可预约咨询。'
-          : '可以继续查询本专场的拍品或参拍规则。',
       ].join('\n');
       return { result: answer(text, data, 'answered') };
     })

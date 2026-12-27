@@ -19,6 +19,7 @@ import {
 import { AgentError, bounded, checkAbort, integerSetting } from './errors.js';
 import { TaskPlanDispatched, type AgentAnswer, type AgentEngine } from './ports.js';
 import { meteredTool, supervisorModel } from './online-runtime.js';
+import { guideContext, reviewedGuidance, type GuideIndex } from './guide-response.js';
 import { customerResponse } from './customer-response.js';
 import { asksForPreferredSessions, preferenceReply } from './preferences.js';
 import { redactContacts } from '../tools/contact-text.js';
@@ -37,6 +38,7 @@ export type EngineDependencies = {
   toolTimeout?: number;
   reranker?: KnowledgeReranker | 'gpt' | undefined;
   findReviewedFaq?: ReviewedFaqLookup;
+  guides?: GuideIndex | undefined;
   validateModel?: () => void;
 };
 
@@ -69,6 +71,11 @@ export function createCheckpointedEngine(deps: EngineDependencies): TaskEngine {
               deps.findReviewedFaq!(input.input, s),
             )
           : null;
+        const context = !faq && !input.reference && deps.guides && guideContext(input);
+        if (context && deps.guides && !(await deps.checkpointer.getTuple(config))) {
+          const guide = await reviewedGuidance(context, deps.guides, deps.model, options);
+          if (guide) return guide;
+        }
         const simpleKnowledge = isSimpleKnowledgeQuestion(input.input);
         if ((faq || simpleKnowledge) && !(await deps.checkpointer.getTuple(config))) {
           checkAbort(signal);
@@ -164,6 +171,7 @@ export function createAgentEngine(
         maxTools,
         toolTimeout,
         reranker,
+        guides: search?.guides,
         findReviewedFaq: search?.findReviewedFaq ?? createReviewedFaqLookup(env),
         validateModel: () => {
           if (!modelKey(env)) throw new AgentError('AGENT_NOT_CONFIGURED', '智能服务配置不完整。');

@@ -4,6 +4,8 @@ import {
   auctionEventsQuerySchema,
   auctionIdSchema,
   auctionSessionSchema,
+  auctionStatusSchema,
+  auctionStatusLabels,
   auctionSessionsQuerySchema,
   lotPassageSchema,
   lotQuerySchema,
@@ -24,8 +26,9 @@ import {
   sessionOutcome,
   sessionRefSchema,
   taskAnswerSchema,
-  type SessionRef,
 } from './protocol.js';
+import { auctionTime } from '../tools/auctions.js';
+import { catalogueHighlights, describeLot, reason, subjectKeywords } from './lot-copy.js';
 import { lotRequestSchema, lotSummarySchema, type LotSummary } from './lot-schemas.js';
 
 const detailSchema = lotSummarySchema.safeExtend({ passages: z.array(lotPassageSchema).max(256) });
@@ -34,6 +37,20 @@ const querySchema = z.strictObject({
   sessions: z.array(auctionIdSchema).max(50).optional(),
 });
 const pageSchema = z.array(lotSummarySchema).max(6);
+const candidatesSchema = z.object({
+  rows: pageSchema,
+  evidence: z
+    .array(
+      z.object({ lotId: lotRefSchema.shape.lotId, quotes: z.array(z.string().max(400)).max(3) }),
+    )
+    .max(6),
+});
+const saleSchema = z.object({
+  ref: sessionRefSchema,
+  startsAt: auctionSessionSchema.shape.startsAt,
+  endsAt: auctionSessionSchema.shape.endsAt,
+  status: auctionStatusSchema,
+});
 const ids = (lot: LotSummary): LotReference => ({
   lotId: lot.lotId,
   recordVersion: lot.recordVersion,
@@ -43,41 +60,18 @@ const label = (lot: LotSummary) =>
   (lot.creationYear ? `（${lot.creationYear}年）` : '');
 const changed = () =>
   new AgentError('CATALOGUE_CHANGED', '拍品或所属拍场已变更，请重新查询。', true);
-const passageLabels = {
-  description: '图录说明',
-  inscription: '题识',
-  seal: '钤印',
-  dedicatee: '上款',
-  provenance: '来源',
-  depiction: '画面',
-  negation: '原文限定',
-  age: '年龄记载',
-} as const;
-
-function evidence(doc: z.infer<typeof detailSchema>, question: string) {
-  const lines: string[] = [];
-  const preferred = /几条|几尾|几只|多少条|数量|画了什么/u.test(question)
-    ? 'depiction'
-    : /来源|征集|来自|家属/u.test(question)
-      ? 'provenance'
-      : /上款|赠给|题赠/u.test(question)
-        ? 'dedicatee'
-        : undefined;
-  const priority = (p: (typeof doc.passages)[number]) => (p.kind === preferred ? 0 : 1);
-  let left = 9500;
-  for (const p of [...doc.passages].sort((a, b) => priority(a) - priority(b))) {
-    const line = passageLabels[p.kind] + ' · ' + p.quote;
-    if (line.length > left) {
-      lines.push('其余内容请查阅原始图录。');
-      break;
-    }
-    lines.push(line);
-    left -= line.length + 1;
-  }
-  if (!doc.passages.length) lines.push('当前收录了目录信息，暂无可核对的图录正文。');
-  if (/价格|估价|成交|落槌|多少钱|卖了多少/u.test(question))
-    lines.push('当前收录的目录没有可核对的价格，请以官网记录为准。');
-  return lines;
+function sameLot(a: LotSummary, b: LotSummary) {
+  return (
+    a.recordVersion === b.recordVersion &&
+    a.lotId === b.lotId &&
+    a.sessionId === b.sessionId &&
+    a.eventId === b.eventId &&
+    a.artistName === b.artistName &&
+    a.itemCode === b.itemCode &&
+    a.title === b.title &&
+    a.sourceUrl === b.sourceUrl &&
+    a.creationYear === b.creationYear
+  );
 }
 
 type Services = Pick<EngineDependencies, 'auctions' | 'lots' | 'toolTimeout'>;
@@ -98,6 +92,26 @@ export async function executeLot(
   const timeout = deps.toolTimeout ?? 15000;
   const now = new Date();
   let matchCount: number | undefined;
+
+  // The search tool returns a bounded page of verified candidates. A vector
+  // match ranks records for inspection but cannot establish what is depicted.
+  const checkPage = async (rows: LotSummary[], hint: string | undefined, signal: AbortSignal) => {
+    if (!hint) return { rows, evidence: [] };
+    const subjects = subjectKeywords(hint);
+    if (!subjects.length) return { rows: [], evidence: [] };
+    const checked = await Promise.all(
+      pageSchema.parse(rows).map(async (row) => {
+        const doc = detailSchema.nullable().parse(await lots.detail(ids(row), signal));
+        if (!doc || !sameLot(doc, row)) throw changed();
+        return { row, quotes: catalogueHighlights(doc, subjects) };
+      }),
+    );
+    const proven = checked.filter((item) => item.quotes.length);
+    return {
+      rows: proven.map((item) => item.row),
+      evidence: proven.map(({ row, quotes }) => ({ lotId: row.lotId, quotes })),
+    };
+  };
   const paging = {
     runtime: options,
     onCount(total: number) {
@@ -137,9 +151,15 @@ export async function executeLot(
         name: 'search_lots',
         roles: ['auction'],
         inputSchema: querySchema,
-        outputSchema: pageSchema,
+        outputSchema: candidatesSchema,
         execute: ({ query, sessions }, c) =>
-          bounded(c.signal, timeout, (s) => lots.search(query, s, sessions, paging)),
+          bounded(c.signal, timeout, async (s) =>
+            checkPage(
+              await lots.search(query, s, sessions, paging),
+              query.semanticText ?? (request.mode === 'recommend' ? query.text : undefined),
+              s,
+            ),
+          ),
       }),
       defineTool({
         name: 'get_lot_detail',
@@ -152,15 +172,21 @@ export async function executeLot(
         name: 'find_similar_lots',
         roles: ['auction'],
         inputSchema: querySchema.extend({ ref: lotRefSchema }),
-        outputSchema: pageSchema,
+        outputSchema: candidatesSchema,
         execute: ({ ref, query, sessions }, c) =>
-          bounded(c.signal, timeout, (s) => lots.similar(ref, query, s, sessions, paging)),
+          bounded(c.signal, timeout, async (s) =>
+            checkPage(
+              await lots.similar(ref, query, s, sessions, paging),
+              query.similarityText ?? query.text,
+              s,
+            ),
+          ),
       }),
       defineTool({
         name: 'get_session_detail',
         roles: ['auction'],
-        inputSchema: z.array(lotSummarySchema).min(1).max(5),
-        outputSchema: z.array(sessionRefSchema).max(5),
+        inputSchema: pageSchema.min(1),
+        outputSchema: z.array(saleSchema).max(6),
         execute: (rows, c) =>
           bounded(c.signal, timeout, async () => {
             const unique = [...new Map(rows.map((l) => [l.sessionId, l])).values()];
@@ -176,11 +202,13 @@ export async function executeLot(
                   detail.event.isDemo !== Boolean(lots.sampleOnly)
                 )
                   throw changed();
+                const { title, sourceUrl, startsAt, endsAt, status } = detail.data;
+                if (Date.parse(endsAt) <= Date.parse(startsAt)) throw changed();
                 return {
-                  sessionId,
-                  eventId,
-                  title: detail.data.title,
-                  sourceUrl: detail.data.sourceUrl,
+                  ref: { sessionId, eventId, title, sourceUrl },
+                  startsAt,
+                  endsAt,
+                  status,
                 };
               }),
             );
@@ -307,10 +335,6 @@ export async function executeLot(
   if (request.mode === 'detail' && page > 1)
     return none('请直接用作品名或图录号查询单件拍品详情。');
   const semanticText = request.semanticText?.trim();
-  const expanded =
-    semanticText && /游鱼|鱼藻|水族/u.test(semanticText)
-      ? [...new Set([semanticText, '游鱼', '鱼藻', '水族'])].join(' ').slice(0, 500)
-      : semanticText;
   const query: LotQuery = lotQuerySchema.parse({
     ...(eventId && { eventId }),
     ...(request.artistName && { artistName: request.artistName }),
@@ -318,15 +342,17 @@ export async function executeLot(
     ...(request.itemCode && { itemCode: request.itemCode }),
     ...(request.creationYear && { creationYear: request.creationYear }),
     ...(request.text && { text: request.text }),
-    ...(expanded && { semanticText: expanded }),
+    ...(semanticText && { semanticText }),
     ...(!choose && { offset }),
     ...(request.mode !== 'similar' &&
       request.excludeItemCodes?.length && { excludeItemCodes: request.excludeItemCodes }),
-    limit: choose ? 6 : limit + 1,
+    // Keep a bounded candidate window before checking subject and availability.
+    limit: choose || (page === 1 && request.mode === 'recommend') ? 6 : limit + 1,
   });
   const scope = sessionIds ? { sessions: sessionIds } : {};
   let detail: z.infer<typeof detailSchema> | undefined;
   let matches: LotSummary[];
+  let evidence: z.infer<typeof candidatesSchema>['evidence'] = [];
   let seedLot: LotReference | undefined;
   let mode: 'list' | 'recommend' | 'detail' = request.mode === 'recommend' ? 'recommend' : 'list';
   if (task.selectedLot) {
@@ -345,8 +371,8 @@ export async function executeLot(
       (query.creationYear && selected.creationYear !== query.creationYear) ||
       query.excludeItemCodes?.includes(selected.itemCode) ||
       (query.text &&
-        ![selected.title, ...selected.passages.map((p) => p.quote)].some((line) =>
-          line.includes(query.text!),
+        ![selected.title, selected.artistName, ...selected.passages.map((p) => p.quote)].some(
+          (line) => line.includes(query.text!),
         ))
     )
       throw changed();
@@ -354,7 +380,7 @@ export async function executeLot(
     matches = [summary];
     if (request.mode === 'detail') detail = { ...summary, passages };
   } else {
-    matches = await runtime.call('search_lots', { query, ...scope });
+    ({ rows: matches, evidence } = await runtime.call('search_lots', { query, ...scope }));
   }
   if (choose && matches.length > 1) {
     const candidates = matches.slice(0, 5);
@@ -367,6 +393,10 @@ export async function executeLot(
       total: matchCount ?? matches.length,
     });
   }
+  if (!matches.length && semanticText)
+    return none(
+      '暂时没有找到图录中明确记载这一题材的拍品。您也可以提供作品名或作者，我再帮您核对。',
+    );
   if (!matches.length) return !choose && page > 1 ? none('没有更多符合条件的拍品。') : none();
   if (choose) {
     const lot = matches[0]!;
@@ -375,12 +405,13 @@ export async function executeLot(
       seedLot = ref;
       // An artist attached to the reference title disambiguates that work.
       // Require a separate constraint for the *results*, including "same artist".
-      const sameArtist = /同一?(?:作者|画家)|同为.{1,15}(?:所作|作品)|(?:他|她)的其他/u.test(
-        task.question,
-      );
+      const sameArtist =
+        /(?:同一?|这位|该|这名)(?:作者|画家|艺术家)|同为.{1,15}(?:所作|作品)|(?:他|她)的(?:其他|别的)/u.test(
+          task.question,
+        );
       const targetArtist = request.similarArtistName ?? (sameArtist ? lot.artistName : undefined);
       matchCount = undefined;
-      matches = await runtime.call('find_similar_lots', {
+      ({ rows: matches, evidence } = await runtime.call('find_similar_lots', {
         ref,
         query: {
           limit: limit + 1,
@@ -393,57 +424,79 @@ export async function executeLot(
           ...(request.excludeItemCodes?.length && { excludeItemCodes: request.excludeItemCodes }),
         },
         ...scope,
-      });
-      if (!matches.length) return none('当前没有找到其他相似拍品。');
+      }));
+      if (!matches.length) return none('目前未找到有图录依据、且符合条件的其他作品。');
       mode = 'recommend';
     } else {
       const doc = detail ?? (await runtime.call('get_lot_detail', ref));
-      if (
-        !doc ||
-        doc.recordVersion !== ref.recordVersion ||
-        doc.lotId !== ref.lotId ||
-        doc.sessionId !== lot.sessionId ||
-        doc.eventId !== lot.eventId
-      )
-        throw changed();
+      if (!doc || !sameLot(doc, lot)) throw changed();
       detail = doc;
       mode = 'detail';
     }
   }
-  const rows = matches.slice(0, limit);
-  const sessions: SessionRef[] = await runtime.call('get_session_detail', rows);
+  const candidates = matches;
+  const sales = await runtime.call('get_session_detail', candidates);
+  const bySession = new Map(sales.map((sale) => [sale.ref.sessionId, sale]));
+  // Internal recommendation candidates are used by the eligibility check.
+  // Historical records may be shown for appreciation but not offered for bidding.
+  const requireOpen =
+    mode !== 'detail' &&
+    (args.remaining ||
+      (task.visibility === 'internal' && mode === 'recommend') ||
+      /(?:现在|目前|还|正在|即将|近期|接下来).{0,6}(?:能拍|可拍|可供竞|在拍|参拍|竞拍|出价|开拍)|未结束|没结束/u.test(
+        task.question,
+      ));
+  const available = candidates.filter((lot) => bySession.get(lot.sessionId)?.status !== 'ended');
+  const current =
+    requireOpen || (mode === 'recommend' && available.length > 0 && args.status !== 'ended');
+  const eligible = current ? available : candidates;
+  const rows = eligible.slice(0, limit);
+  if (!rows.length) return none('暂时没有找到仍可参拍的作品，匹配的专场都已结束。');
+  const sessions = sales
+    .filter((s) => rows.some((lot) => lot.sessionId === s.ref.sessionId))
+    .map((s) => s.ref);
   const total =
-    mode === 'recommend' ? null : mode === 'detail' ? 1 : (matchCount ?? offset + matches.length);
-  const header = detail
-    ? '中国嘉德拍品详情'
-    : seedLot
-      ? '按作品文本相似度推荐'
-      : mode === 'recommend'
-        ? '已收录的推荐拍品'
-        : '已收录的匹配拍品';
-  const answer = [
-    header,
-    ...rows.map((lot) => {
-      const session = sessions.find(
-        (s) => s.sessionId === lot.sessionId && s.eventId === lot.eventId,
-      );
-      if (!session) throw changed();
-      return [
-        label(lot),
-        `所属专场 · ${session.title}`,
-        ...(detail ? evidence(detail, task.question) : []),
-        ...(new URL(lot.sourceUrl).hostname === 'auction.example.com'
-          ? []
-          : [`图录来源 · ${lot.sourceUrl}`]),
-      ].join('\n');
-    }),
-  ].join('\n\n');
+    mode === 'recommend'
+      ? null
+      : mode === 'detail'
+        ? 1
+        : semanticText || requireOpen
+          ? eligible.length
+          : (matchCount ?? offset + matches.length);
+  const historical = sessions.every((s) => bySession.get(s.sessionId)?.status === 'ended');
+  const context: string[] = [];
+  if (!detail && historical) context.push('以下为往期拍品，原专场已结束，可供您查阅参考。');
+  if (!detail && /预算|以内|估价|起拍价|成交价|多少钱/u.test(task.question))
+    context.push('现有图录没有可核对的价格，暂时无法按预算筛选。');
+  const entries = rows.map((lot) => {
+    const sale = bySession.get(lot.sessionId);
+    if (!sale || sale.ref.eventId !== lot.eventId) throw changed();
+    const quotes = evidence.find((item) => item.lotId === lot.lotId)?.quotes;
+    const status = historical && !detail ? '' : auctionStatusLabels[sale.status];
+    const bidding =
+      sale.status === 'ended' && status
+        ? '，已无法通过该场竞拍。'
+        : sale.status === 'ongoing'
+          ? '，单件是否已落槌请以现场为准。'
+          : '。';
+    return [
+      label(lot),
+      ...(detail ? [describeLot(detail, task.question)] : quotes ? [reason(quotes)] : []),
+      '所属专场「' + sale.ref.title + '」' + status + bidding,
+      '北京时间 ' + auctionTime(sale.startsAt, sale.endsAt),
+      ...(new URL(lot.sourceUrl).hostname === 'auction.example.com'
+        ? []
+        : ['图录来源 · ' + lot.sourceUrl]),
+    ].join('\n');
+  });
+  const answer = [...context, ...entries].filter(Boolean).join('\n\n');
   return result(answer, {
     kind: 'session_list',
     mode,
     total,
     sessions,
     lots: rows,
+    ...(detail && { hasPassages: detail.passages.length > 0 }),
     ...(seedLot && { seedLot }),
   });
 }

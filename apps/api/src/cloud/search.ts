@@ -152,6 +152,27 @@ export function createSearch(db: Pool, embed: Embed) {
     const hit = matches[0]!;
     return { answer: hit.text, source: answerSourceSchema.parse(hit) };
   };
+  // Bounded index of approved general guides. The scoped and long-tail paths still
+  // use the usual hybrid retrieval and evidence checks.
+  const guides: import('../agent/guide-response.js').GuideIndex = async (
+    signal,
+    audience,
+    channels,
+  ) => {
+    checkAbort(signal);
+    const { rows } = await db.query<Hit>(
+      "SELECT id,payload,1 AS score FROM guardian_demo.search WHERE kind='guide' AND payload->'scope'->>'kind'='general' AND payload->>'url' LIKE 'https://www.cguardian.com/help-center/%' ORDER BY id LIMIT 41",
+    );
+    checkAbort(signal);
+    if (rows.length > 40) return [];
+    const scopes = channels?.length
+      ? channels.map((channel) => ({ ...audience, channel }))
+      : [audience];
+    const entries = rows
+      .flatMap((row) => scopes.flatMap((scope) => guide(row, undefined, scope)).slice(0, 1))
+      .map((c) => answerSourceSchema.parse(c));
+    return entries.reduce((n, e) => n + e.excerpt.length, 0) > 8000 ? [] : entries;
+  };
   const retriever: KnowledgeRetriever = {
     async retrieve(query, signal, scope, audience, runtime) {
       const hits = await ranked('guide', query, signal, runtime);
@@ -206,7 +227,9 @@ export function createSearch(db: Pool, embed: Embed) {
           (key) => q[key] !== undefined && q[key] !== row[key],
         ) ||
         (q.text &&
-          ![row.title, ...row.passages.map((p) => p.quote)].some((text) => text.includes(q.text!)))
+          ![row.title, row.artistName, ...row.passages.map((p) => p.quote)].some((text) =>
+            text.includes(q.text!),
+          ))
       )
         return [];
       return [summary(row, recordVersion)];
@@ -251,5 +274,5 @@ export function createSearch(db: Pool, embed: Embed) {
       return list(q, signal, sessions, context, lotRefSchema.parse(ref));
     },
   };
-  return { retriever, lots, findReviewedFaq };
+  return { retriever, lots, findReviewedFaq, guides };
 }

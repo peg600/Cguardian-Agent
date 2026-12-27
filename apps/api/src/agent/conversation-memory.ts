@@ -16,6 +16,10 @@ const selection = z.strictObject({
         sessionId: auctionIdSchema.optional(),
         lotId: lotIdSchema.optional(),
         itemCode: z.int().positive().optional(),
+        artistName: z.string().trim().min(1).max(100).optional(),
+        city: z.string().trim().min(1).max(100).optional(),
+        startsAt: z.iso.datetime({ offset: true }).optional(),
+        endsAt: z.iso.datetime({ offset: true }).optional(),
         title: z.string().min(1).max(100),
       }),
     )

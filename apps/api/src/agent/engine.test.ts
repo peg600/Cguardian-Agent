@@ -242,7 +242,7 @@ describe('LangGraph plan and checkpointed execution (no services)', () => {
       expect.anything(),
       expect.anything(),
       expect.objectContaining({
-        evidence: [expect.objectContaining({ text: '本次知识查询暂不可用，请稍后重试。' })],
+        blocks: [expect.objectContaining({ text: '本次知识查询暂不可用，请稍后重试。' })],
       }),
       expect.anything(),
       expect.anything(),
@@ -286,7 +286,7 @@ describe('LangGraph plan and checkpointed execution (no services)', () => {
     const structured: StructuredModel = {
       async generate<T>(name: string, schema: z.ZodType<T>) {
         if (name === 'customer_response')
-          return schema.parse({ opening: '', closing: '', followUp: '要看看其他品类吗？' });
+          return schema.parse({ paragraphs: ['{{part1}}'], covered: [1] });
         return schema.parse({
           tasks: [
             {

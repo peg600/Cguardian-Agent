@@ -59,7 +59,11 @@ export async function executeReadTask(
         ? read.question
         : read.schemaVersion && referencesSale(read.question)
           ? '请提供具体的拍场名称或日期，以便核对该场适用的规定。'
-          : '请说明须知、拍场查询或参拍咨询预约需求。本地演示不办理正式竞买登记、竞价或支付。',
+          : /画家|作者|图录|拍品|作品|艺术家/u.test(read.question)
+            ? '您指的是哪位作者或哪件作品？提供作品名或图录号就可以继续查询。'
+            : /支付|竞价|正式登记|报名/u.test(read.question)
+              ? '这里可以帮您查询办理流程，实际登记、出价或支付请通过官方渠道操作。'
+              : '您想了解哪个专场、拍品或参拍流程？请补充想查询的内容。',
     sources: [],
     feedback: 'feedback',
   };

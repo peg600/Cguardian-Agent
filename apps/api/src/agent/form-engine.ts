@@ -458,7 +458,11 @@ export async function executeAgentGraph(
       )
         return { final: composeAnswer(results) };
       return {
-        final: await customerResponse(deps.model, { question: input.input, results }, options),
+        final: await customerResponse(
+          deps.model,
+          { question: input.input, objectives: results.map((t) => t.question), results },
+          options,
+        ),
       };
     })
     .addEdge(START, 'plan')

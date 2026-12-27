@@ -38,7 +38,7 @@ it.skipIf(!connectionString)(
       jobs.add(job);
     });
     const operations: string[] = [];
-    const opening = '我帮您整理了相关信息。';
+    const opening = '还想了解其他信息吗？';
     const responseCalls = () => operations.filter((name) => name === 'customer_response').length;
     let malformedResponse = false;
     const plans: {
@@ -62,25 +62,31 @@ it.skipIf(!connectionString)(
       const data = JSON.parse(request.input);
       if (name === 'customer_plan_v2') plans.push(data);
       const output =
-        name === 'customer_response'
-          ? malformedResponse
-            ? { opening: 42 }
-            : {
-                opening: opening + (data.facts.overview ? '{{overview}}。' : ''),
-                closing: data.facts.match ? '{{match}}。' : '',
-                followUp: '',
-              }
-          : name === 'knowledge_ranking'
-            ? { ids: data.candidates.map((c: { id: string }) => c.id) }
-            : name === 'policy_evidence_layout'
-              ? {
-                  mode: 'combine',
-                  selected: data.evidence.flatMap((e: { sentences: { id: number }[] }) =>
-                    e.sentences.map((s) => s.id),
-                  ),
-                  followUp: 'none',
+        name === 'guide_selection'
+          ? { route: 'graph', parts: [] }
+          : name === 'customer_response'
+            ? malformedResponse
+              ? { paragraphs: 42 }
+              : {
+                  paragraphs: [
+                    ...(data.facts.overview ? ['{{overview}}。'] : []),
+                    ...data.blocks.map((b: { slot: string }) => b.slot),
+                    ...(data.facts.match ? ['{{match}}。'] : []),
+                    opening,
+                  ],
+                  covered: data.evidence.map((e: { index: number }) => e.index),
                 }
-              : await localModel.generate(name, z.unknown(), '', data, signal);
+            : name === 'knowledge_ranking'
+              ? { ids: data.candidates.map((c: { id: string }) => c.id) }
+              : name === 'policy_evidence_layout'
+                ? {
+                    mode: 'combine',
+                    selected: data.evidence.flatMap((e: { sentences: { id: number }[] }) =>
+                      e.sentences.map((s) => s.id),
+                    ),
+                    followUp: 'none',
+                  }
+                : await localModel.generate(name, z.unknown(), '', data, signal);
       return Response.json({
         status: 'completed',
         usage: {
@@ -106,7 +112,7 @@ it.skipIf(!connectionString)(
       const first = await setupDemo(pool, async (batch) => batch.map(vector));
       expect(first.embedded).toBe(staged.pendingEmbeddings);
       expect(first.pendingEmbeddings).toBe(0);
-      expect(first.indexed).toBe(25);
+      expect(first.indexed).toBe(36);
       expect(
         (
           await setupDemo(pool, async () => {
@@ -124,7 +130,7 @@ it.skipIf(!connectionString)(
         },
         new Date('2027-01-10T00:00:00Z'),
       );
-      expect(refreshed).toEqual({ indexed: 20, embedded: 0, pendingEmbeddings: 0 });
+      expect(refreshed).toEqual({ indexed: 31, embedded: 0, pendingEmbeddings: 0 });
       expect(await catalogue()).toEqual(before);
       const search = createSearch(pool, async (batch) => batch.map(vector));
       const ink = {
@@ -142,7 +148,9 @@ it.skipIf(!connectionString)(
       const offline = createSearch(pool, async () => {
         throw Error('Embedding timeout');
       });
-      expect(await offline.retriever.retrieve('代领', signal)).toHaveLength(3);
+      expect((await offline.retriever.retrieve('代领', signal)).map((c) => c.documentId)).toContain(
+        'guardian-collect',
+      );
       const faq = await offline.findReviewedFaq(' 第一次参拍需要准备哪些材料？ ', signal);
       expect(faq?.answer).toContain('本人有效身份证件');
       expect(faq?.source.url).toContain('www.cguardian.com/help-center/');
@@ -157,6 +165,17 @@ it.skipIf(!connectionString)(
       ).toBe(true);
       const located = await search.lots.locate({ itemCode: 8101 }, signal);
       if (located.outcome !== 'selected') throw Error('Lot missing');
+      const byAuthor = await search.lots.search(
+        { itemCode: located.lot.itemCode, text: located.lot.artistName },
+        signal,
+      );
+      expect(byAuthor.map((row) => row.lotId)).toEqual([located.lot.lotId]);
+      expect(
+        await search.lots.search(
+          { itemCode: located.lot.itemCode, text: '与作者无关的关键字' },
+          signal,
+        ),
+      ).toEqual([]);
       const ref = { lotId: located.lot.lotId, recordVersion: located.lot.recordVersion };
       expect(await search.lots.detail(ref, signal)).toMatchObject({ title: '溪山小景' });
       expect(

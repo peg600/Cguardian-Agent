@@ -8,11 +8,22 @@
 | `pnpm test:demo`        | 本地 HTTP 接口、实际图和内存检查点之间的行为                           | 无外部服务                                    |
 | `pnpm test:e2e`         | 面板挂载、布局和样式隔离、SSE 续读、关窗释放、预约插问及草稿恢复       | Chromium。Windows 也会尝试系统 Chrome 或 Edge |
 | `pnpm demo:ingestion`   | 文档图的工具选择、返回结果、块数和复核原因                             | 模拟模型、预解析页面和 OCR 样本               |
-| `pnpm knowledge:sample` | 16 份来源和 20 个知识片段的影子比对                                      | 只读，不连接知识库                            |
+| `pnpm knowledge:sample` | 27 份来源和 31 个知识片段的影子比对                                      | 只读，不连接知识库                            |
 | `pnpm lots:sample`      | 5 件合成拍品首次暂存、重复处理不变                                     | 内存索引                                      |
 | `pnpm eval --validate`  | 13 条样例的结构、分类和约束                                            | 不发模型请求                                  |
 
 浏览器未安装时可执行 `pnpm exec playwright install chromium`。测试在内存中编译 Vue 组件，在随机回环端口提供临时宿主和模拟 API。测试通过真实 HTTP 流验证 SSE 消费与中断，不连接官网、模型和业务库。窄屏用例使用浏览器视口模拟。
+
+## 顾客多轮问答
+
+[浏览器评测](../scripts/eval-shoppers.mjs)在回环地址启动构建后的页面和函数入口。每组使用独立的浏览器会话，组内顺序发送并等待上轮结束。需要 Chromium、真实模型密钥和监听在 `127.0.0.1`、库名为 `auction_demo_qa` 的一次性 pgvector 空库。请用 `DEMO_TEST_DATABASE_URL` 指向该空库，每次运行均需新库。评测会写入演示数据，产生向量化和模型调用费用。
+
+- `pnpm demo:shopper-eval` 运行[回归题组](../tests/fixtures/shopper-regression.json)。
+- `pnpm demo:shopper-eval tests/fixtures/shopper-extension.json` 运行[扩展题组](../tests/fixtures/shopper-extension.json)。已公开的题组只能用于回归。新一轮盲测应另外准备文件，冻结版本后揭题。
+- 将文件名换成 [shopper-followup.json](../tests/fixtures/shopper-followup.json) 或 [shopper-verification.json](../tests/fixtures/shopper-verification.json)，可分别复测另外两组。四份题组各有 10 问，按 2026 年 12 月 27 日晚的演示数据制定验收要点。资料快照更新后应以当前来源版本为准。
+- 题组使用 `groups` 按会话分组，每项是序号和虚构问题。`rubric` 仅供人工复核，程序不会传给模型。请勿录入客户资料。
+
+结果保存在本地 `.local/shopper-*.jsonl`，同名 `.aggregate` 汇总各类模型请求的估算费用。耗时从点击发送到界面稳定，含轮询与 600 毫秒稳定等待。退出码仅检查交付是否成功。逐题按事实依据 4 分、需求覆盖 3 分、可操作性与表达 2 分、适用边界 1 分评阅。目录随初始化日期滚动，复测相对日期问题前请核对实际日程，费用比较单列建索引用量。
 
 ## 核验文档 Agent
 

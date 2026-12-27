@@ -957,7 +957,11 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
             const visible = await previouslyPublished(client, id, items);
             if (!visible.includes(last)) visible.push(last);
             if (visible.every((t) => t.result && 'answer' in t.result)) {
-              return { question: run.input, results: visible.map((t) => t.result!) };
+              return {
+                question: run.input,
+                objectives: visible.map((t) => t.plan.question),
+                results: visible.map((t) => t.result!),
+              };
             }
           }
         }

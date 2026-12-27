@@ -141,11 +141,20 @@ export const localModel: StructuredModel = {
       return schema.parse(propose(question));
     }
     if (name === 'customer_response') {
-      const { facts } = z.object({ facts: z.record(z.string(), z.string()) }).parse(input);
+      const { facts, blocks, evidence } = z
+        .object({
+          facts: z.record(z.string(), z.string()),
+          blocks: z.array(z.object({ slot: z.string() })),
+          evidence: z.array(z.object({ index: z.number() })),
+        })
+        .parse(input);
       return schema.parse({
-        opening: facts.overview ? '{{overview}}。' : '我帮您整理了相关信息。',
-        closing: facts.match ? '{{match}}。' : '',
-        followUp: '',
+        paragraphs: [
+          ...(facts.overview ? ['{{overview}}。'] : []),
+          ...blocks.map((b) => b.slot),
+          ...(facts.match ? ['{{match}}。'] : []),
+        ],
+        covered: evidence.map((e) => e.index),
       });
     }
     if (name === 'consultation_fields') return schema.parse({});

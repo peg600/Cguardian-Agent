@@ -7,10 +7,10 @@ import type { StructuredModel } from '../adapters/deepseek.js';
 
 const question = '北京的这场还有哪些没结束的拍场，有中国书画的吗';
 const signal = new AbortController().signal;
+const followUp = '需要我再帮您看看这场的拍品吗？';
 const good = {
-  opening: '有的，{{overview}}。下方按开拍时间排列。',
-  closing: '{{match}}。',
-  followUp: '需要我再帮您看看这场的拍品吗？',
+  paragraphs: ['有的，{{overview}}。', '{{part1}}', '{{match}}。', followUp],
+  covered: [1, 2],
 };
 function example(filtered: boolean): DomainAnswer {
   const names = ['玉色流光', '墨韵清赏'];
@@ -68,7 +68,7 @@ it('answers both parts around one verified list, including across scoped and cit
   expect(answer).toContain('有的，嘉德秋季雅集还有 2 个专场尚未结束，其中有 1 个中国书画专场');
   expect(answer.match(/^1\./gmu)).toHaveLength(1);
   expect(answer).toMatch(/中国书画专场是第 2 场「墨韵清赏」.*10:00.*A 厅/u);
-  expect(answer.endsWith(good.followUp)).toBe(true);
+  expect(answer.endsWith(followUp)).toBe(true);
   expect(mergedSessionAt([...draft.results].reverse(), answer, 1)?.sessionId).toBe('demo-ink');
   expect(mergedSessionAt(draft.results, '1. 其他活动\n\n' + answer, 1)).toBeUndefined();
   expect(
@@ -86,7 +86,10 @@ it('avoids a second schedule heading and repeating the category after the title'
   if (filtered.data.kind !== 'session_list') throw Error('fixture');
   filtered.data.schedule!.rows[0]!.title = '墨韵清赏——中国书画';
   const { answer } = await customerResponse(
-    model({ ...good, opening: '有的，{{overview}}。尚未结束的专场安排如下：' }),
+    model({
+      ...good,
+      paragraphs: ['有的，{{overview}}。尚未结束的专场安排如下：', ...good.paragraphs.slice(1)],
+    }),
     { question, results: [example(false), filtered] },
     { signal },
   );
@@ -103,20 +106,20 @@ it('does not present a partial result as the complete inventory', () => {
   expect(scheduleFacts([page, example(true)]).overview).toBeUndefined();
 });
 it.each([
-  { opening: '保证金可以免交，您已成功报名。' },
-  { closing: '该拍场已改到 B 厅。' },
-  { followUp: '方便留下您的联系方式吗？' },
-  { opening: '请转账到客服账号。' },
-  { closing: '已为您提交咨询预约。' },
-  { opening: '请支付三万元。' },
-  { opening: '{{fake}}' },
-  { opening: '访问 https://example.com' },
-  { opening: '时间改为10:30' },
-  { opening: null },
+  '保证金可以免交，您已成功报名。',
+  '该拍场已改到 B 厅。',
+  '方便留下您的联系方式吗？',
+  '请转账到客服账号。',
+  '已为您提交咨询预约。',
+  '请支付三万元。',
+  '{{fake}}',
+  '访问 https://example.com',
+  '时间改为10:30',
+  null,
 ])('rejects untrusted text and preserves the original answer and sources (%o)', async (patch) => {
   const base = { answer: '请以图录为准。', sources: [], feedback: 'no_evidence' as const };
   const answer = await customerResponse(
-    model({ opening: '请查看。', closing: '', followUp: '', ...patch }),
+    model({ paragraphs: ['{{part1}}', patch], covered: [1] }),
     { question, results: [base] },
     { signal },
   );
@@ -138,7 +141,7 @@ it('keeps verified highlights on failure or budget exhaustion and honors cancell
   ).rejects.toMatchObject({ code: 'RUN_CANCELLED' });
 });
 it('sends the question and bounded visible text, not source metadata or unredacted contacts', async () => {
-  const provider = model({ opening: '请留意相关说明。', closing: '', followUp: '' });
+  const provider = model({ paragraphs: ['{{part1}}', '还有其他问题吗？'], covered: [1] });
   const spy = vi.spyOn(provider, 'generate');
   const reserve = vi.fn(async () => true);
   const input = {
@@ -150,8 +153,31 @@ it('sends the question and bounded visible text, not source metadata or unredact
     runtime: { owner: { kind: 'planning', runId: 'example' }, reserve },
   });
   expect(reserve).toHaveBeenCalledWith('model');
-  expect(result.answer.startsWith('请留意相关说明。')).toBe(true);
+  expect(result.answer.endsWith('还有其他问题吗？')).toBe(true);
   const body = JSON.stringify(spy.mock.calls[0]![3]);
   expect(body).not.toContain('@example.com');
   expect(body.length).toBeLessThan(1000);
+});
+
+it('allows reordering only when every task and verified block occurs once', async () => {
+  const two = {
+    question: '流程和费用',
+    results: [
+      { answer: '办理步骤', sources: [] },
+      { answer: '费用标准', sources: [] },
+    ],
+  };
+  const reply = async (paragraphs: string[], covered = [2, 1]) =>
+    (await customerResponse(model({ paragraphs, covered }), two, { signal })).answer;
+  const valid = ['{{part2}}', '{{part1}}'];
+  expect(await reply(valid)).toBe('费用标准\n\n办理步骤');
+  for (const paragraphs of [
+    valid.slice(0, 1),
+    [...valid, '{{part1}}'],
+    [...valid, '{{part3}}'],
+    [...valid, '请先转账好吗？'],
+  ])
+    expect(await reply(paragraphs)).toBe('办理步骤\n\n费用标准');
+  expect(await reply(valid, [1, 2, 2])).toBe('办理步骤\n\n费用标准');
+  expect(await reply(valid, [1])).toBe('办理步骤\n\n费用标准');
 });

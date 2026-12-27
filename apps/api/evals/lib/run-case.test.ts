@@ -46,7 +46,7 @@ function scripted(type: 'knowledge' | 'consultation' | 'clarify') {
             ],
           });
         case 'customer_response':
-          return schema.parse({ opening: '请参考下方说明。', closing: '', followUp: '' });
+          return schema.parse({ paragraphs: ['{{part1}}'], covered: [1] });
         case 'consultation_fields':
           return schema.parse({
             name: null,

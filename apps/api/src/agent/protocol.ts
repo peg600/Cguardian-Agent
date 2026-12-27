@@ -32,11 +32,13 @@ const scheduleSchema = z.strictObject({
   eventTitle: z.string().nullable(),
   topic: z.string().nullable(),
   remaining: z.boolean(),
+  related: z.boolean().optional(),
   preferenceFilter: z.string().min(1).max(100).optional(),
   rows: z
     .array(
       z.strictObject({
         startsAt: z.iso.datetime({ offset: true }),
+        endsAt: z.iso.datetime({ offset: true }).optional(),
         text: z.string().min(1),
         title: z.string().min(1).max(300).optional(),
         city: z.string().min(1).max(100).optional(),
@@ -53,12 +55,32 @@ export const sessionListSchema = z
     ambiguous: z.literal(true).optional(),
     sessions: z.array(sessionRefSchema).max(5),
     schedule: scheduleSchema.optional(),
+    timing: z
+      .strictObject({
+        startsAt: z.iso.datetime({ offset: true }),
+        endsAt: z.iso.datetime({ offset: true }),
+        preview: z
+          .strictObject({
+            startsAt: z.iso.datetime({ offset: true }),
+            endsAt: z.iso.datetime({ offset: true }),
+          })
+          .optional(),
+        city: z.string().max(100),
+        hall: z.string().max(100).optional(),
+      })
+      .optional(),
     lots: z.array(lotSummarySchema).max(5).optional(),
+    hasPassages: z.boolean().optional(),
     seedLot: lotRefSchema.optional(),
     total: z.int().nonnegative().nullable(),
   })
   .refine(
-    ({ mode, total, sessions, ambiguous, lots, seedLot, schedule }) =>
+    ({ mode, total, sessions, ambiguous, lots, seedLot, schedule, timing }) =>
+      (!timing ||
+        (mode === 'detail' &&
+          !lots &&
+          sessions.length === 1 &&
+          Date.parse(timing.startsAt) < Date.parse(timing.endsAt))) &&
       (!schedule ||
         (!lots &&
           !ambiguous &&

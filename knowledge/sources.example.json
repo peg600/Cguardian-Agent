@@ -60,7 +60,7 @@
       "datasetId": "guardian-public-guides",
       "documentId": "guardian-registration",
       "approved": true,
-      "version": "嘉德指南 · 2026-12-06",
+      "version": "嘉德指南 · 2026-12-06 r2",
       "effectiveAt": "2026-12-06T00:00:00+08:00",
       "expiresAt": "2027-12-06T00:00:00+08:00",
       "scope": {
@@ -100,7 +100,7 @@
       "datasetId": "guardian-public-guides",
       "documentId": "guardian-simulcast",
       "approved": true,
-      "version": "嘉德指南 · 2026-12-06",
+      "version": "嘉德指南 · 2026-12-06 r2",
       "effectiveAt": "2026-12-06T00:00:00+08:00",
       "expiresAt": "2027-12-06T00:00:00+08:00",
       "scope": {
@@ -113,7 +113,7 @@
       "datasetId": "guardian-public-guides",
       "documentId": "guardian-online",
       "approved": true,
-      "version": "嘉德指南 · 2026-12-06",
+      "version": "嘉德指南 · 2026-12-06 r2",
       "effectiveAt": "2026-12-06T00:00:00+08:00",
       "expiresAt": "2027-12-06T00:00:00+08:00",
       "scope": {
@@ -127,7 +127,7 @@
       "datasetId": "guardian-public-guides",
       "documentId": "guardian-online-bid",
       "approved": true,
-      "version": "嘉德指南 · 2026-12-06",
+      "version": "嘉德指南 · 2026-12-06 r2",
       "effectiveAt": "2026-12-06T00:00:00+08:00",
       "expiresAt": "2027-12-06T00:00:00+08:00",
       "scope": {
@@ -154,7 +154,7 @@
       "datasetId": "guardian-public-guides",
       "documentId": "guardian-invoice",
       "approved": true,
-      "version": "嘉德指南 · 2026-12-06",
+      "version": "嘉德指南 · 2026-12-06 r2",
       "effectiveAt": "2026-12-06T00:00:00+08:00",
       "expiresAt": "2027-12-06T00:00:00+08:00",
       "scope": {
@@ -207,6 +207,156 @@
       "url": "https://www.cguardian.com/help-center/seller-guide?tabIndex=1",
       "datasetId": "guardian-public-guides",
       "documentId": "guardian-collection",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "网络拍卖剩余保证金退还",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineBidNeedKnow",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-online-refund",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "online"
+      }
+    },
+    {
+      "title": "网络拍卖保证金与竞买额度",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineBidNeedKnow",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-online-credit",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "online"
+      }
+    },
+    {
+      "title": "限时网络拍卖结拍方式",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=onlineBidNeedKnow",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-online-end",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "online"
+      }
+    },
+    {
+      "title": "同步竞投出价与成交确认",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=syncBidAuctionGuide",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-simulcast-bid",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "simulcast"
+      }
+    },
+    {
+      "title": "北京普通线下拍卖成交结算",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=offlineBidNeedKnow",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-onsite-payment",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "onsite"
+      }
+    },
+    {
+      "title": "北京买方佣金及分阶段优惠",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=commissionPlan",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-buyer-premium",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "onsite"
+      }
+    },
+    {
+      "title": "自行提货与委托代领手续",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=deliverInstructions",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-collect",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "北京普通拍品提货时间及地点",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=deliverInstructions",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-collect-beijing",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "嘉德 BLUE 即刻拍额度及付款",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=instantBidGuide",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-instant-terms",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general",
+        "channel": "instant"
+      }
+    },
+    {
+      "title": "个人代公司竞买的内地开票材料",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=InvoiceDescription",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-company-invoice",
+      "approved": true,
+      "version": "嘉德指南 · 2026-12-06",
+      "effectiveAt": "2026-12-06T00:00:00+08:00",
+      "expiresAt": "2027-12-06T00:00:00+08:00",
+      "scope": {
+        "kind": "general"
+      }
+    },
+    {
+      "title": "保税拍品预约及进口期限",
+      "url": "https://www.cguardian.com/help-center/buyers-guide?tabId=bondedItemsBidNeedKnow",
+      "datasetId": "guardian-public-guides",
+      "documentId": "guardian-bonded-collection",
       "approved": true,
       "version": "嘉德指南 · 2026-12-06",
       "effectiveAt": "2026-12-06T00:00:00+08:00",

@@ -54,3 +54,44 @@ describe('auction event time predicates', () => {
     ]);
   });
 });
+
+it('filters a Beijing time window before both the count and the page', async () => {
+  statements.mockClear();
+  const date = '2027-01-01';
+  await createAuctionRepository().listSessions(
+    {
+      page: 2,
+      pageSize: 5,
+      sort: 'startAsc',
+      city: '上海',
+      dateFrom: date,
+      dateTo: date,
+      window: { from: 1320, until: 90, match: 'fit' },
+    },
+    new Date('2026-12-31T09:00:00Z'),
+  );
+  const [count, page] = statements.mock.calls;
+  const where = count![0].slice(count![0].indexOf('WHERE'));
+  expect(where).toContain("AT TIME ZONE 'Asia/Shanghai'");
+  expect(where).toContain('a.starts_at >=');
+  expect(where).toContain('a.ends_at <=');
+  expect(count![1]).toEqual([false, '上海', 1320, 1530, date, date]);
+  expect(page![0]).toContain(where + ' ORDER BY a.starts_at ASC,a.id ASC LIMIT $7 OFFSET $8');
+  expect(page![1]).toEqual([...count![1], 5, 5]);
+});
+it('does not suggest a session already underway when full attendance is required', async () => {
+  statements.mockClear();
+  const now = new Date('2027-01-01T02:30:00Z');
+  await createAuctionRepository().listSessions(
+    {
+      page: 1,
+      pageSize: 5,
+      sort: 'startAsc',
+      activeOnly: true,
+      window: { until: 780, match: 'fit' },
+    },
+    now,
+  );
+  expect(statements.mock.calls[0]?.[0]).toContain('a.starts_at >= $2');
+  expect(statements.mock.calls[0]?.[1][1]).toEqual(now);
+});

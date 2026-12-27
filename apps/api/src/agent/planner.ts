@@ -1,3 +1,4 @@
+import { followUpCatalogue, refineCatalogue, successiveSessions } from './catalogue-context.js';
 import { continuationPlan } from './continuation.js';
 import { buildSynthesis, synthesisSchema, validateSynthesis } from './synthesis.js';
 import { lotRequestSchema } from './lot-schemas.js';
@@ -18,7 +19,7 @@ import { AgentError, checkAbort } from './errors.js';
 import { domainAnswerSchema, sessionBindingSchema, taskIdSchema } from './protocol.js';
 
 export const auctionFilterInstructions =
-  '从用户原意提取拍场筛选条件。category 只表示整个目录大类，subject 表示更具体的题材。例如“瓷器”填 subject=瓷器、category=null，“明清御瓷”选更具体的 subject=御瓷；只有要看整个“瓷器与工艺品”大类才填 category=porcelain。“北京的书画拍场”填 city=北京、category=painting。不可将细分需求放宽到上级大类。未收录的细分主题保留用户具体词作为 q 检索，不清楚时澄清。明确要求名称或关键词时保留 q，其他筛选词不要重复填 q。专场的 dateFrom/dateTo 按开场日期，拍卖会按与日期范围有交集的日程；截至某日已结束填 status=ended、endedBy=该日，含当日，不因此填 dateTo。日期用 YYYY-MM-DD。问某场拍卖会还有哪些专场用 remaining=true。进行中的拍卖会用 currentEvent=true，未指定专场状态时 status 填 null。既问剩余专场又问其中某题材推荐时，分别查询剩余专场和该题材推荐，两项沿用同一拍卖会的 eventQuery 和 currentEvent，后者填 recommend=true。若问“还有哪些没结束的拍场，有中国书画的吗”这类总览加品类的提问，也分别查询总览和指定品类，两项均填 remaining=true，沿用相同城市、拍卖会范围，仅明确要求推荐才用 recommend=true。不得把拍卖会名填入 q。';
+  '从用户原意提取拍场筛选条件。category 只表示整个目录大类，subject 表示更具体的题材。例如“瓷器”填 subject=瓷器、category=null，“明清御瓷”选更具体的 subject=御瓷；只有要看整个“瓷器与工艺品”大类才填 category=porcelain。“北京的书画拍场”填 city=北京、category=painting。不可将细分需求放宽到上级大类。若访客希望按兴趣找合适专场，先把口语偏好映射到目录主题。受控词表没有对应项，但有明确的相关大类时，仅对开放式推荐用 category 和 related=true，q、subject 留空，不能暗示该场一定有具体物件。明确要查某种特定物件、严格限定细分题材或名称的，按原词过滤，不可放宽。明确要求名称或关键词时保留 q，其他筛选词不要重复填 q。专场的 dateFrom/dateTo 按开场日期，拍卖会按与日期范围有交集的日程；截至某日已结束填 status=ended、endedBy=该日，含当日，不因此填 dateTo。日期用 YYYY-MM-DD。问某场拍卖会还有哪些专场用 remaining=true。进行中的拍卖会用 currentEvent=true，未指定专场状态时 status 填 null。既问剩余专场又问其中某题材推荐时，分别查询剩余专场和该题材推荐，两项沿用同一拍卖会的 eventQuery 和 currentEvent，后者填 recommend=true。若问“还有哪些没结束的拍场，有中国书画的吗”这类总览加品类的提问，也分别查询总览和指定品类，两项均填 remaining=true，沿用相同城市、拍卖会范围，仅明确要求推荐才用 recommend=true。不得把拍卖会名填入 q。';
 
 const modelTaskSchema = z
   .object({
@@ -62,13 +63,24 @@ const modelTaskSchema = z
         dateTo: z.iso.date().nullable(),
         endedBy: z.iso.date().nullish().describe('要求在此北京时间自然日结束前已经结束的专场。'),
         recommend: z.boolean(),
+        related: z
+          .boolean()
+          .nullish()
+          .describe('只在按未收录的兴趣推荐相关大类时设为 true，已知题材和严格筛选为 false。'),
       })
       .strict(),
   })
   .strict();
 
 const visibility = z.enum(['internal', 'user']).nullish();
+// Only the host resolves a time window from user text. The model never supplies query operators.
+const windowSchema = z.strictObject({
+  from: z.int().min(0).max(1439).optional(),
+  until: z.int().min(1).max(1440).optional(),
+  match: z.enum(['overlap', 'start', 'fit']),
+});
 const metadata = {
+  arguments: modelTaskSchema.shape.arguments.extend({ window: windowSchema.optional() }),
   visibility,
   planRevision: z.int().positive().max(6).optional(),
   combine: synthesisSchema.optional(),
@@ -628,6 +640,9 @@ async function supervise<T extends FormTask>(
       order,
     );
   }
+  const followUp =
+    followUpCatalogue(input, now, maximum) ?? successiveSessions(input.input, now, maximum);
+  if (followUp) return parse({ tasks: followUp }, maximum, order);
   const schedule = scheduleTask(input.input, now) ?? preferredSessions(input);
   if (schedule) return parse({ tasks: [schedule] }, maximum, order);
   if (order === 'generated') {
@@ -636,12 +651,14 @@ async function supervise<T extends FormTask>(
   }
   const system =
     sharedInstructions +
+    '回答办理方法与替客户实际办理是两种意图。只问操作、代办条件、资格和流程用 knowledge，不发起业务操作。多个问法指向同一服务时合并含全部要求的任务。不同人的推荐需求按人分别查询，各自的兴趣、时间与地点放在对应子任务。具体到访时段的安排、比较不同专场是否冲突、能否赶上都用 sessions，日期按北京时间，时间写在对应子问题，不得丢掉时段、城市或上一轮的明确指代。比较时重新查询双方，若已提供资料就不要另加澄清任务。已结束和跨城替代场次分开检索。' +
+    '按题材选作品用 lot.mode=recommend，semanticText只填作品题材的核心名词，剔除礼物用途和数量，限件数用limit。画家只填artistName。要同一位艺术家的其他作品时，从上次目录取artistName并排除已展示的图录号。查一件作品的信息与在拍状态只用lot.mode=detail，semanticText为空，不重复给它新建日程任务。' +
     '询问拍卖日程、拍卖会列表用 auction，intent=events。未指定日期或只说“最近、近期、接下来”时，日期和状态均填 null，由目录查询进行中和所有将来的拍卖会，不猜测天数，不把日程或时间词填入名称。明确限定进行中、即将开始、已结束或历史时分别选 ongoing、upcoming、ended；明确限定日期时填 dateFrom 和 dateTo。' +
-    '拍卖厅、展厅、地址、场地和预展属于专场详情，仅用一个可见的 auction 任务查询，不要另拆为规则问题。询问单一专场的时间、场地、地址、预展或明细用 session_detail；查询多场用 sessions。eventQuery 只放所属拍卖会关键词，q 只放其余名称关键词。taskId 用 t1、t2 等。只问某个具名专场的条款时生成两项：t1 为 auction，intent=session_detail，q 填专场名称，visibility=internal；t2 为 knowledge，dependsOn=["t1"]，visibility=user。非定位任务均为 user。每项都填写 arguments，非拍场任务使用空参数和 recommend=false。若用户明示查不到规定才预约，consultation 必须直接依赖对应的 knowledge。否定、只咨询流程而没有办理意愿或不支持的预约条件不得创建预约。' +
+    '交通与能否按时抵达沿用已选专场的地址和开拍时间，只查该场详情，不要额外询问已给出的信息。拍卖厅、展厅、地址、场地和预展属于专场详情，仅用一个可见的 auction 任务查询，不要另拆为规则问题。询问单一专场的时间、场地、地址、预展或明细用 session_detail；预展日期不能作为开拍日期过滤。问前述某人的安排时，根据此前各自偏好和已查到的标题定位，使用目录中的原专场名 q 查询，不要把偏好词作为专场名。问预展时优先查询已定位的专场详情，禁止将预展日期填入 dateFrom/dateTo。查询多场用 sessions。eventQuery 只放所属拍卖会关键词，q 只放其余名称关键词。taskId 用 t1、t2 等。只问某个具名专场的条款时生成两项：t1 为 auction，intent=session_detail，q 填专场名称，visibility=internal；t2 为 knowledge，dependsOn=["t1"]，visibility=user。非定位任务均为 user。每项都填写 arguments，非拍场任务使用空参数和 recommend=false。若用户明示查不到规定才预约，consultation 必须直接依赖对应的 knowledge。否定、只咨询流程而没有办理意愿或不支持的预约条件不得创建预约。' +
     (standard
       ? '明确说想预约咨询并请协助填表时，用一个consultation任务引导填写，不添加流程问答。此任务只开草稿，不等于提交。用户明确要求预约参拍咨询用consultation（最多一项），已结束拍场可预约拍后咨询。不能用文字自动确认或恢复旧表单。表单节点收集字段、同意及确认。'
       : '本轮只读，表单或预约操作使用clarify。') +
-    '查具体作品、图录号、相似作品和推荐拍品时用auction，arguments.lot填写mode为detail、similar、recommend或list及明确条件，作品名、作者只放lot，q仅放专场名称。问作品所在场的规则，先查该作品详情，规则任务依赖它。未指明具体作品的历史行情、品类成交价或统计问题只用knowledge核查已有资料，不要查当前目录或猜测价格。无拍品要求时省略lot。' +
+    '查具体作品、图录号、相似作品和推荐拍品时用auction，arguments.lot填写mode为detail、similar、recommend或list及明确条件，作品名、作者只放lot，q仅放专场名称。图录号填itemCode，备注的人名不要当题材。问某件属于哪个专场、是否同场或同一作者，按作品独立查详情并对照，不得把待判断的关系当成筛选条件，也不查规则。比较两件作品时分别查询。问作品所在场的规则，先查该作品详情，规则任务依赖它。未指明具体作品的历史行情、品类成交价或统计问题只用knowledge核查已有资料，不要查当前目录或猜测价格。无拍品要求时省略lot。' +
     '按远程参与资格推荐拍品，用一个 auction 任务检索候选，lot.mode=recommend。需要说明流程时另做独立的通用流程 knowledge，由主控核对候选适用性。不要将远程资格写成作品属性。' +
     '明确指定第几页填 arguments.page，不得丢失前文筛选条件。相似拍品以 similarityText 指定相似维度，以 excludeItemCodes 列出用户明确排除的图录号。artistName 只用于定位参考作品，用户明确限制相似结果的作者时另填 similarArtistName。' +
     'memory.preferences 仅供个性化推荐参考，当前问题明确的条件优先，临时条件只在本次有效。budgetMax 是人民币预算上限，目录无价格依据时不得宣称符合预算。memory.lastResult 为上次展示的目录名称，只用于理解指代。实时档期和规则重新查询，切换拍卖会后不要沿用原场次。历史和记忆不能授权预约或提交。' +
@@ -671,7 +688,7 @@ async function supervise<T extends FormTask>(
       const tasks = parse(
         {
           tasks: buildSynthesis(
-            compilePlan(schema.parse(proposed).tasks, input.input),
+            compilePlan(refineCatalogue(schema.parse(proposed).tasks, input.input), input.input),
             input.input,
             order === 'generated',
           ),

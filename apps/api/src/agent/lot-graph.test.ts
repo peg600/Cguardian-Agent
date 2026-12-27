@@ -38,10 +38,10 @@ async function fixture() {
     }),
   );
   const first = hits[0]!;
-  const detail = vi.fn<LotSearch['detail']>(async () => ({
-    ...first,
-    passages: rows[0]!.passages,
-  }));
+  const detail = vi.fn<LotSearch['detail']>(async (value) => {
+    const index = hits.findIndex((hit) => hit.lotId === (value as typeof first).lotId);
+    return index < 0 ? null : { ...hits[index]!, passages: rows[index]!.passages };
+  });
   const search = vi.fn<LotSearch['search']>(async () => [first]);
   const similar = vi.fn<LotSearch['similar']>(async () => hits.slice(1));
   const lots = { search, detail, similar, locate: vi.fn<LotSearch['locate']>() };
@@ -98,12 +98,132 @@ describe('lot task on the auction runtime', () => {
     const { ask } = await fixture();
     const count = await ask(request, { question: '《溪山小景》画了几条鱼？' });
     const provenance = await ask(request, { question: '《溪山小景》来自谁家属？' });
-    expect(count.answer).toContain('画面 · 绘游鱼四尾');
-    expect(count.answer.indexOf('画面 ·')).toBeLessThan(count.answer.indexOf('上款 ·'));
-    expect(count.answer).toContain('原文限定 · 不画一笔水');
-    expect(provenance.answer).toContain('来源 · 本幅直接征集自青松客家属');
-    expect(provenance.answer.indexOf('来源 ·')).toBeLessThan(provenance.answer.indexOf('上款 ·'));
-    expect(provenance.answer).not.toContain('195');
+    expect(count.answer).toContain('绘游鱼四尾');
+    expect(count.answer.indexOf('绘游鱼四尾')).toBeLessThan(count.answer.indexOf('上款'));
+    expect(count.answer).toContain('不画一笔水');
+    expect(provenance.answer).toContain('本幅直接征集自青松客家属');
+    expect(provenance.answer.indexOf('本幅直接征集自青松客家属')).toBeLessThan(
+      provenance.answer.indexOf('上款'),
+    );
+    expect(provenance.answer).not.toMatch(/195|年龄记载|九十五岁|原文限定/u);
+    expect(provenance.answer).toMatch(/2026\/11\/22/);
+    expect(provenance.answer).toContain('已结束');
+    expect(provenance.answer).toContain('无法通过该场竞拍');
+    const age = await ask(request, { question: '画家几岁时所作？' });
+    expect(age.answer).toContain('九十五岁');
+    expect(age.answer).toContain('没有明确说明指的是谁');
+  });
+  it('requires affirmative catalogue evidence before suggesting a subject, even for a longer semantic hint', async () => {
+    const { ask, search, detail, hits, reserve } = await fixture();
+    search.mockResolvedValueOnce(hits.slice(0, 3));
+    detail
+      .mockResolvedValueOnce({
+        ...hits[0]!,
+        passages: [{ kind: 'description', quote: '画中未见飞鹤。' }],
+      })
+      .mockResolvedValueOnce({ ...hits[1]!, passages: [] })
+      .mockResolvedValueOnce({
+        ...hits[2]!,
+        passages: [{ kind: 'depiction', quote: '松下飞鹤一双' }],
+      });
+    const result = await ask(
+      { mode: 'recommend', semanticText: '描绘飞鹤的绘画作品', limit: 2 },
+      { question: '请找以飞鹤为主题的画。' },
+    );
+    expect(result).toMatchObject({
+      outcome: 'answered',
+      data: { lots: [{ lotId: hits[2]!.lotId }] },
+    });
+    expect(result.answer).toContain('松下飞鹤一双');
+    expect(result.answer).toContain('往期拍品');
+    expect(result.answer).not.toContain(hits[1]!.title);
+    expect(result.answer).not.toContain('未见飞鹤');
+    expect(reserve.mock.calls.length).toBeLessThanOrEqual(5);
+  });
+  it('requires all explicit subjects and ignores negated statements', async () => {
+    const { ask, detail, first } = await fixture();
+    const lot = { mode: 'recommend', semanticText: '花卉与仙鹤' } as const;
+    detail.mockResolvedValueOnce({
+      ...first,
+      passages: [{ kind: 'description', quote: '描绘花卉，未画仙鹤。' }],
+    });
+    expect(await ask(lot)).toMatchObject({ outcome: 'no_match' });
+    detail.mockResolvedValueOnce({
+      ...first,
+      passages: [
+        { kind: 'depiction', quote: '前景是花卉。' },
+        { kind: 'description', quote: '一双仙鹤展翅。' },
+      ],
+    });
+    const result = await ask(lot);
+    expect(result.answer).toContain('前景是花卉');
+    expect(result.answer).toContain('一双仙鹤展翅');
+  });
+  it('filters by sale date before truncating a recommendation and does not promise an estimate', async () => {
+    const { ask, auctions, search, hits } = await fixture();
+    const lookup = auctions.sessionDetail;
+    const now = Date.now();
+    auctions.sessionDetail = async (id, time) => {
+      const sale = (await lookup(id, time))!;
+      if (id === hits[1]!.sessionId)
+        return {
+          ...sale,
+          data: {
+            ...sale.data,
+            status: 'upcoming',
+            startsAt: new Date(now + 3600000).toISOString(),
+            endsAt: new Date(now + 7200000).toISOString(),
+          },
+        };
+      return sale;
+    };
+    search.mockResolvedValueOnce(hits.slice(0, 2));
+    const result = await ask({ mode: 'recommend', limit: 1 }, { question: '我的预算能买哪幅？' });
+    expect(result).toMatchObject({ data: { lots: [{ lotId: hits[1]!.lotId }] } });
+    expect(result.answer).toContain('即将开始');
+    expect(result.answer).toContain('无法按预算筛选');
+    expect(result.answer).not.toContain(hits[0]!.title);
+  });
+  it('declines speculative themes, and rejects a changed catalogue passage', async () => {
+    const { ask, detail, first } = await fixture();
+    const recommendation = { mode: 'recommend', semanticText: '桂花' } as const;
+    const noMatch = await ask(recommendation);
+    expect(noMatch).toMatchObject({ outcome: 'no_match', data: { lots: [] } });
+    expect(noMatch.answer).not.toContain(first.title);
+    detail.mockResolvedValueOnce({
+      ...first,
+      recordVersion: 'b'.repeat(64),
+      passages: [{ kind: 'depiction', quote: '桂花一枝' }],
+    });
+    await expect(ask(recommendation)).rejects.toMatchObject({ code: 'CATALOGUE_CHANGED' });
+  });
+  it('does not use ended works as evidence for a current bidding recommendation', async () => {
+    const { ask, first } = await fixture();
+    const recommend = { mode: 'recommend', artistName: first.artistName } as const;
+    expect(await ask(recommend, { question: '目前可以竞拍的作品有哪些？' })).toMatchObject({
+      outcome: 'no_match',
+      data: { lots: [] },
+    });
+    expect(await ask(recommend, { visibility: 'internal' })).toMatchObject({
+      outcome: 'no_match',
+      data: { lots: [] },
+    });
+  });
+  it('distinguishes an ongoing sale from a guarantee that a particular lot is available', async () => {
+    const { ask, auctions, first } = await fixture();
+    const sale = (await auctions.sessionDetail(first.sessionId, new Date()))!;
+    const now = Date.now();
+    const active = {
+      ...sale.data,
+      status: 'ongoing' as const,
+      startsAt: new Date(now - 60000).toISOString(),
+      endsAt: new Date(now + 60000).toISOString(),
+    };
+    auctions.sessionDetail = async () => ({ ...sale, data: active });
+    const result = await ask(request, { question: '还能出价吗？' });
+    expect(result.answer).toContain('进行中');
+    expect(result.answer).toContain('单件是否已落槌请以现场为准');
+    expect(result.answer).not.toContain('已结束');
   });
   it('shows only the selected lots and keeps result counts internal', async () => {
     const { ask, search, hits, first } = await fixture();
@@ -140,7 +260,7 @@ describe('lot task on the auction runtime', () => {
       offset: 2,
       limit: 3,
       artistName: '云山客',
-      semanticText: '游鱼 鱼藻 水族',
+      semanticText: '游鱼',
     });
     await ask(
       {

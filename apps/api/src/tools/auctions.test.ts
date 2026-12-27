@@ -100,3 +100,50 @@ it.each([
     ...(q && { q }),
   });
 });
+
+it.each([true, false])(
+  'filters live sessions before paging an undated time preference (recommend=%s)',
+  async (recommend) => {
+    const listSessions = vi.fn<AuctionRepository['listSessions']>(async () => ({
+      data: [],
+      total: 0,
+      isDemo: false,
+    }));
+    const recommendations = vi.fn<AuctionRepository['recommendations']>();
+    const window = { from: 570, until: 750, match: 'fit' } as const;
+    await answerAuctions(
+      {
+        taskId: 'auction',
+        type: 'auction',
+        question: '上海九点半到十二点半有哪些能完整看完的专场？',
+        dependsOn: [],
+        arguments: {
+          q: null,
+          city: '上海',
+          category: null,
+          dateFrom: null,
+          dateTo: null,
+          status: null,
+          recommend,
+          window,
+        },
+      },
+      {
+        listSessions,
+        recommendations,
+        listEvents: vi.fn(),
+        eventDetail: vi.fn(),
+        sessionDetail: vi.fn(),
+        close: vi.fn(),
+      },
+      new AbortController().signal,
+      1000,
+    );
+    expect(recommendations).not.toHaveBeenCalled();
+    expect(listSessions.mock.calls[0]?.[0]).toMatchObject({
+      city: '上海',
+      activeOnly: true,
+      window,
+    });
+  },
+);

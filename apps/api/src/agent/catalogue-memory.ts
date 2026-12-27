@@ -24,12 +24,13 @@ function selection(results: DomainAnswer[], expiresAt: number): LastResult | und
     return {
       kind: 'lots',
       expiresAt,
-      items: data.lots.map(({ eventId, sessionId, lotId, itemCode, title }) => ({
+      items: data.lots.map(({ eventId, sessionId, lotId, itemCode, title, artistName }) => ({
         eventId,
         sessionId,
         lotId,
         itemCode,
         title,
+        artistName: redactContacts(artistName).slice(0, 100),
       })),
     };
   let sessions = data.sessions;
@@ -38,13 +39,29 @@ function selection(results: DomainAnswer[], expiresAt: number): LastResult | und
     if (lists.length !== results.length || !sameScheduleEvent(lists)) return;
     sessions = projectSchedule(lists).sessions;
   }
+  const times = new Map(
+    results.flatMap((r) => {
+      if (r.data.kind !== 'session_list') return [];
+      const { sessions, schedule, timing } = r.data;
+      return sessions.map((s, i) => [s.sessionId, schedule?.rows[i] ?? timing] as const);
+    }),
+  );
   return {
     kind: 'sessions',
     expiresAt,
     ...(data.schedule?.eventTitle && {
       eventTitle: redactContacts(data.schedule.eventTitle).slice(0, 100),
     }),
-    items: sessions.map(({ eventId, sessionId, title }) => ({ eventId, sessionId, title })),
+    items: sessions.map(({ eventId, sessionId, title }) => {
+      const row = times.get(sessionId);
+      return {
+        eventId,
+        sessionId,
+        title,
+        ...(row?.city && { city: row.city }),
+        ...(row?.endsAt && { startsAt: row.startsAt, endsAt: row.endsAt }),
+      };
+    }),
   };
 }
 

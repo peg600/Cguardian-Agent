@@ -53,12 +53,22 @@ export async function answerAuctions(
     !!args.endedBy ||
     (args.dateTo != null && Date.parse(args.dateTo + 'T00:00:00+08:00') + 86400000 <= +now);
   const recommend = args.recommend && !historical && args.intent !== 'session_detail';
+  // A recurring time preference without a date or a named sale refers to
+  // the live catalogue. An explicit historical lookup can still select it.
+  const liveWindow =
+    !!args.window &&
+    !eventId &&
+    !q &&
+    !args.dateFrom &&
+    !args.dateTo &&
+    !/往[期届]|历史|以往|过去|回顾|已结束/u.test(task.question);
   const activeOnly =
     recommend ||
     (!historical &&
       args.intent !== 'session_detail' &&
       !args.status &&
-      (args.remaining ?? /还有|剩余|剩下|没结束|未结束|接下来|近期|最近/u.test(task.question)));
+      (liveWindow ||
+        (args.remaining ?? /还有|剩余|剩下|没结束|未结束|接下来|近期|最近/u.test(task.question))));
   const { data, total } = await bounded(signal, timeout, async () => {
     if (
       !eventId &&
@@ -67,6 +77,7 @@ export async function answerAuctions(
       !args.dateFrom &&
       !args.dateTo &&
       !args.endedBy &&
+      !args.window &&
       !args.status &&
       !q
     ) {
@@ -101,7 +112,14 @@ export async function answerAuctions(
         }).filter(([, value]) => value != null),
       ),
     });
-    return repository.listSessions(activeOnly ? { ...filters, activeOnly } : filters, now);
+    return repository.listSessions(
+      {
+        ...filters,
+        ...(activeOnly && { activeOnly }),
+        ...(args.window && { window: args.window }),
+      },
+      now,
+    );
   });
   if (eventId && data.some((s) => s.eventId !== eventId))
     throw new Error('Catalogue returned a session outside the selected event');
@@ -115,6 +133,7 @@ export async function answerAuctions(
       eventId && first ? auctionTitle({ title: first.eventTitle, isDemo: first.isDemo }) : null,
     topic: args.subject ?? (args.category && auctionCategoryLabels[args.category]) ?? null,
     remaining: activeOnly,
+    ...(recommend && args.related && args.category && { related: true }),
     ...(recommend &&
       (args.city || args.category || args.subject) &&
       asksForPreferredSessions(task.question) && {
@@ -127,6 +146,7 @@ export async function answerAuctions(
       }),
     rows: data.map((s) => ({
       startsAt: s.startsAt,
+      endsAt: s.endsAt,
       title: auctionTitle(s),
       city: s.city,
       ...(s.hall && { hall: auctionPlace(s.hall, s.isDemo) }),

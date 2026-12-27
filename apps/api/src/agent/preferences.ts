@@ -1,7 +1,7 @@
 import { auctionCategoryLabels, auctionSubjectSchema } from '@auction/contracts';
 import { z } from 'zod';
 
-const city = z.enum(['北京', '上海', '香港']);
+export const city = z.enum(['北京', '上海', '香港']);
 const category = z.enum([
   ...auctionSubjectSchema.options,
   ...Object.values(auctionCategoryLabels),

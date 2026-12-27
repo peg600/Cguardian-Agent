@@ -12,6 +12,7 @@
     "demo:setup": "pnpm build:shared && pnpm --filter @auction/api build && node apps/api/dist/cloud/init.js",
     "demo:api": "node apps/api/dist/cloud/local.js",
     "demo:usage": "node apps/api/dist/cloud/usage.js",
+    "demo:shopper-eval": "pnpm demo:build && node scripts/eval-shoppers.mjs",
     "demo:eval": "pnpm build:shared && pnpm --filter @auction/api eval --demo",
     "demo:web": "vite --config demo-web/vite.config.mjs",
     "demo:test": "pnpm build:shared && vitest run apps/api/src/cloud",

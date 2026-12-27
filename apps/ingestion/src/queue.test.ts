@@ -38,8 +38,8 @@ function fixture() {
 describe('isolated ingestion worker', () => {
   it('covers the checked-in snapshot, keeping each schedule record intact', async () => {
     const s = await readSnapshot();
-    expect(s.items).toHaveLength(16);
-    expect(new Set(s.items.map((i) => i.sourceKey)).size).toBe(16);
+    expect(s.items).toHaveLength(27);
+    expect(new Set(s.items.map((i) => i.sourceKey)).size).toBe(27);
     let count = 0;
     for (const { chunks, kind } of s.documents) {
       const segments = segment(chunks, kind);
@@ -47,7 +47,7 @@ describe('isolated ingestion worker', () => {
       if (kind === 'schedule') expect(segments).toHaveLength(chunks.length);
       count += segments.length;
     }
-    expect(count).toBe(37);
+    expect(count).toBe(71);
   });
 
   it('preserves original UTF-16 positions through punctuation, line breaks and non-BMP characters', () => {

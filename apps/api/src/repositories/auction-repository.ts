@@ -10,6 +10,7 @@ import {
   type AuctionRecommendationsQuery,
   type AuctionRecommendationsResponse,
 } from '@auction/contracts';
+import type { SessionWindow } from '../tools/session-window.js';
 import { createLazyPool } from '../db/pool.js';
 
 // The public catalogue also serves historical lookups. Only the schedule opts in.
@@ -28,7 +29,7 @@ export interface AuctionRepository {
     now: Date,
   ): Promise<{ data: AuctionEvent; sessions: AuctionSession[] } | null>;
   listSessions(
-    query: AuctionSessionsQuery & { activeOnly?: boolean },
+    query: AuctionSessionsQuery & { activeOnly?: boolean; window?: SessionWindow },
     now: Date,
   ): Promise<{ data: AuctionSession[]; total: number; isDemo: boolean }>;
   sessionDetail(
@@ -106,6 +107,34 @@ class Conditions {
     else if (status === 'ongoing')
       this.clauses.push(`${alias}.starts_at <= ${time} AND ${alias}.ends_at > ${time}`);
     else this.clauses.push(`${alias}.ends_at <= ${time}`);
+  }
+  // Find the first daily window whose closing time is strictly later than
+  // the session's start. If that window opens too late, every later one will
+  // too. This also handles sessions spanning midnight without expanding dates.
+  timeWindow(window: SessionWindow, query: AuctionSessionsQuery, activeAt?: Date) {
+    const from = window.from ?? 0;
+    const until = window.until ?? 1440;
+    if (from === until) {
+      this.clauses.push('FALSE');
+      return;
+    }
+    const start =
+      activeAt && window.match === 'overlap'
+        ? `GREATEST(a.starts_at, ${this.parameter(activeAt)})`
+        : 'a.starts_at';
+    const lower = `${this.parameter(from)}::int * interval '1 minute'`;
+    const upper = `${this.parameter(until < from ? until + 1440 : until)}::int * interval '1 minute'`;
+    const earliest = `date_trunc('day', (${start} AT TIME ZONE 'Asia/Shanghai') - ${upper}) + interval '1 day'`;
+    const day = query.dateFrom
+      ? `GREATEST(${earliest}, ${this.parameter(query.dateFrom)}::date)`
+      : earliest;
+    if (query.dateTo) this.clauses.push(`${day} <= ${this.parameter(query.dateTo)}::date`);
+    const opens = `((${day} + ${lower}) AT TIME ZONE 'Asia/Shanghai')`;
+    this.clauses.push(
+      window.match === 'overlap' ? `a.ends_at > ${opens}` : `a.starts_at >= ${opens}`,
+    );
+    if (window.match === 'fit')
+      this.clauses.push(`a.ends_at <= ((${day} + ${upper}) AT TIME ZONE 'Asia/Shanghai')`);
   }
   get where() {
     return `WHERE ${this.clauses.join(' AND ')}`;
@@ -193,12 +222,19 @@ export function createAuctionRepository(getUrl?: () => string | undefined): Auct
         c.equals('a.event_id', query.eventId);
         c.search(['a.title', 'a.description', 'e.title'], query.q);
         c.status('a', query.status, now);
-        if (query.activeOnly) c.clauses.push(`a.ends_at > ${c.parameter(now)}`);
-        if (query.dateFrom)
-          c.clauses.push(
-            `a.starts_at >= ${c.parameter(new Date(`${query.dateFrom}T00:00:00+08:00`))}`,
-          );
-        c.throughBeijingDay('a.starts_at', query.dateTo);
+        if (query.activeOnly) {
+          const boundary = query.window?.match === 'fit' ? 'a.starts_at >=' : 'a.ends_at >';
+          c.clauses.push(`${boundary} ${c.parameter(now)}`);
+        }
+        if (query.window) {
+          c.timeWindow(query.window, query, query.activeOnly ? now : undefined);
+        } else {
+          if (query.dateFrom)
+            c.clauses.push(
+              `a.starts_at >= ${c.parameter(new Date(`${query.dateFrom}T00:00:00+08:00`))}`,
+            );
+          c.throughBeijingDay('a.starts_at', query.dateTo);
+        }
         c.throughBeijingDay('a.ends_at', query.endedBy);
         const count = await client.query<{ total: number }>(
           `SELECT count(*)::integer AS total ${sessionFrom} ${c.where}`,

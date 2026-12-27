@@ -48,7 +48,10 @@ function search(input: unknown, sessions?: readonly string[]) {
         (!q.artistName || d.artistName === q.artistName) &&
         (!q.title || d.title === q.title) &&
         (!q.creationYear || d.creationYear === q.creationYear) &&
-        (!q.text || JSON.stringify(d.passages).includes(q.text) || d.title.includes(q.text)) &&
+        (!q.text ||
+          d.passages.some((p) => p.quote.includes(q.text!)) ||
+          d.title.includes(q.text) ||
+          d.artistName.includes(q.text)) &&
         !q.exclude.includes(d.lotId) &&
         !q.excludeItemCodes?.includes(d.itemCode),
     )
