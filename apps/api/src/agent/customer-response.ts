@@ -17,7 +17,12 @@ import { supervisorModel } from './online-runtime.js';
 import { scheduleTask } from './planner.js';
 import type { AgentAnswer, RuntimeOptions } from './ports.js';
 
-export type ResponseDraft = { question: string; results: AgentAnswer[]; objectives?: string[] };
+export type ResponseDraft = {
+  previousQuestion?: string | undefined;
+  question: string;
+  results: AgentAnswer[];
+  objectives?: string[];
+};
 export type ResponseWriter = {
   write(draft: ResponseDraft): Promise<AgentAnswer>;
   now(): Date;

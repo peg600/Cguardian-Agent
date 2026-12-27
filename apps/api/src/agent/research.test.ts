@@ -97,6 +97,25 @@ describe('evidence feedback', () => {
     expect(answer.study).toMatchObject({ rounds: 2, stop: 'sufficient', gaps: [] });
   });
 
+  it('prefetches a full page once and keeps ranked hits if the optional index is offline', async () => {
+    for (const offline of [false, true]) {
+      const { deps, task, calls, guides, retrieve } = worker(choose([offline ? 1 : 11]));
+      retrieve.mockResolvedValue(
+        Array.from({ length: 10 }, (_, i) => ({
+          ...source,
+          id: 'hit' + i,
+          text: source.excerpt,
+          score: 1,
+        })),
+      );
+      if (offline) guides.mockRejectedValueOnce(new Error('Index offline'));
+      const answer = await research(deps, task, [], { signal });
+      expect(answer.study).toMatchObject({ rounds: 1, stop: 'sufficient' });
+      expect(answer.sources[0]?.id).toBe(offline ? 'hit0' : 'a');
+      expect(calls).toHaveLength(1);
+      expect(guides).toHaveBeenCalledTimes(1);
+    }
+  });
   it('does not convert an unresolved session into a general guide lookup', async () => {
     const { deps, retrieve, guides } = worker();
     const [prior, bound] = compileResearch({ goals: [target, scoped] }, 2, 'dependency');

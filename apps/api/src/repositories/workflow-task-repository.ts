@@ -972,6 +972,11 @@ export function createTaskRepository({ transaction, finalize, savePending }: Bin
             if (visible.every((t) => t.result && 'answer' in t.result)) {
               return {
                 question: run.input,
+                ...(row.plan.research && {
+                  previousQuestion: historySnapshotSchema
+                    .parse(run.history)
+                    .history.findLast((t) => t.role === 'user')?.content,
+                }),
                 objectives: visible.map((t) => t.plan.question),
                 results: visible.map((t) => t.result!),
               };

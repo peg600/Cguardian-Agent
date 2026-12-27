@@ -169,7 +169,10 @@ try {
   }
   const usage = (
     await pool.query(
-      'select operation,model,count(*) as n,round(sum(cost_nanos)::numeric/1000000000,6) as usd from guardian_demo.inference_usage group by operation,model order by operation',
+      `SELECT operation,model,count(*) AS n,round(sum(cost_nanos)::numeric/1000000000,6) AS usd,
+        count(*) FILTER (WHERE cost_nanos IS NULL) AS pending,
+        percentile_disc(0.5) WITHIN GROUP (ORDER BY latency_ms) AS median_ms
+       FROM guardian_demo.inference_usage GROUP BY operation,model ORDER BY operation`,
     )
   ).rows;
   console.log('usage', usage);

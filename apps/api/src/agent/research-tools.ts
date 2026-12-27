@@ -16,6 +16,7 @@ import type { RuntimeOptions } from './ports.js';
 import { AgentError, bounded, checkAbort } from './errors.js';
 import type { Fact, Goal } from './research-contract.js';
 
+export const guidePageSize = 10;
 export type ResearchServices = Pick<
   EngineDependencies,
   'auctions' | 'model' | 'lots' | 'guides' | 'retriever' | 'toolTimeout'
@@ -134,21 +135,30 @@ export function researchTools(
   const call = <T>(
     name: Parameters<typeof meteredTool>[1],
     fn: (signal: AbortSignal) => Promise<T>,
-  ) => meteredTool(budget, name, options.signal, (s) => bounded(s, deps.toolTimeout ?? 15000, fn));
-  const events = () =>
-    call('search_events', async () => {
-      const result = await deps.auctions.listEvents(
-        {
-          page: 1,
-          pageSize: 40,
-          ...(city && { city }),
-          ...(tool === 'events' && { activeOnly: filters.activeOnly ?? true }),
-          ...(tool === 'events' && titleContains && { q: titleContains }),
-        },
-        now,
-      );
-      return z.array(auctionEventSchema).max(40).parse(result.data);
-    });
+    limit = 15000,
+  ) =>
+    meteredTool(budget, name, options.signal, (s) =>
+      bounded(s, Math.min(limit, deps.toolTimeout ?? 15000), fn),
+    );
+  let eventPage: Promise<AuctionEvent[]> | undefined;
+  const events = (limit?: number) =>
+    (eventPage ??= call(
+      'search_events',
+      async () => {
+        const result = await deps.auctions.listEvents(
+          {
+            page: 1,
+            pageSize: 40,
+            ...(city && { city }),
+            ...(tool === 'events' && { activeOnly: filters.activeOnly ?? true }),
+            ...(tool === 'events' && titleContains && { q: titleContains }),
+          },
+          now,
+        );
+        return z.array(auctionEventSchema).max(40).parse(result.data);
+      },
+      limit,
+    ));
   async function search(): Promise<Candidate[]> {
     checkAbort(options.signal);
     switch (tool) {
@@ -250,7 +260,7 @@ export function researchTools(
                 { ...audience, ...(lotIds.length && { lotIds }) },
                 budget,
               );
-              return hits.slice(0, 10).flatMap((hit) => {
+              return hits.slice(0, guidePageSize).flatMap((hit) => {
                 const id = hit.scope?.kind === 'session' ? hit.scope.lotId : undefined;
                 const lot = id
                   ? references.find((l) => l.sessionId === session?.sessionId && l.lotId === id)
@@ -268,15 +278,19 @@ export function researchTools(
   }
   // Candidate positions are the only handles the worker can request. Public IDs
   // and immutable record versions are always resolved here.
-  async function expand(rows: Candidate[], indexes: number[]): Promise<Candidate[]> {
+  async function expand(
+    rows: Candidate[],
+    indexes: number[],
+    limit?: number,
+  ): Promise<Candidate[]> {
     if (tool === 'guides' && !scopes.length && deps.guides) {
-      const all = await call('fast_retrieval', (signal) => deps.guides!(signal, audience));
+      const all = await call('fast_retrieval', (signal) => deps.guides!(signal, audience), limit);
       const seen = new Set(rows.map((r) => r.source?.id));
       return [...rows, ...all.filter((s) => !seen.has(s.id)).map((s) => policyFact(s))];
     }
     const selected = new Set(indexes);
     if (tool === 'sessions') {
-      const byId = new Map((await events()).map((e) => [e.id, e]));
+      const byId = new Map((await events(limit)).map((e) => [e.id, e]));
       return rows.map((row, i) => {
         const e = row.session && byId.get(row.session.eventId);
         return !e || !selected.has(i + 1)
@@ -285,32 +299,35 @@ export function researchTools(
       });
     }
     if (tool !== 'lots') return rows;
-    return call('get_lot_detail', async (signal) =>
-      Promise.all(
-        rows.map(async (row, i) => {
-          const ref = row.lot;
-          if (!ref || !selected.has(i + 1)) return row;
-          const doc = await deps.lots!.detail(
-            { lotId: ref.lotId, recordVersion: ref.recordVersion },
-            signal,
-          );
-          if (
-            !doc ||
-            doc.recordVersion !== ref.recordVersion ||
-            doc.lotId !== ref.lotId ||
-            doc.sessionId !== ref.sessionId
-          )
-            throw new AgentError('CATALOGUE_CHANGED', '图录版本已更新，请重新查询。', true);
-          const passages = doc.passages.map((p) => p.quote).join('；');
-          return {
-            ...row,
-            fact: {
-              ...row.fact,
-              fields: { ...row.fact.fields, 图录记载: passages.slice(0, 2200) || '未收录正文' },
-            },
-          };
-        }),
-      ),
+    return call(
+      'get_lot_detail',
+      async (signal) =>
+        Promise.all(
+          rows.map(async (row, i) => {
+            const ref = row.lot;
+            if (!ref || !selected.has(i + 1)) return row;
+            const doc = await deps.lots!.detail(
+              { lotId: ref.lotId, recordVersion: ref.recordVersion },
+              signal,
+            );
+            if (
+              !doc ||
+              doc.recordVersion !== ref.recordVersion ||
+              doc.lotId !== ref.lotId ||
+              doc.sessionId !== ref.sessionId
+            )
+              throw new AgentError('CATALOGUE_CHANGED', '图录版本已更新，请重新查询。', true);
+            const passages = doc.passages.map((p) => p.quote).join('\n');
+            return {
+              ...row,
+              fact: {
+                ...row.fact,
+                fields: { ...row.fact.fields, 图录记载: passages.slice(0, 2200) || '未收录正文' },
+              },
+            };
+          }),
+        ),
+      limit,
     );
   }
   async function linkLots(rows: Candidate[]) {
@@ -345,7 +362,8 @@ export function researchTools(
               ...row.fact,
               fields: {
                 ...row.fact.fields,
-                所属专场: s.title,
+                拍卖会: info.fact.fields.拍卖会!,
+                所属专场: info.fact.title,
                 拍卖时间: info.fact.fields.专场拍卖!,
                 专场状态: statuses[s.status],
                 城市: s.city,
