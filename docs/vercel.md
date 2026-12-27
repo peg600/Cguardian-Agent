@@ -40,6 +40,8 @@ pnpm demo:setup
 
 数据库初始化独立于 Vercel 构建。首次升级到双模型版本需运行一次 `pnpm demo:setup` 创建用量表，已有向量按内容复用，费用记录保留。更换数据库需重新执行。日常重新部署无需重新入库。不要把初始化命令配置为每次请求的启动钩子。
 
+演示首页的[嘉德艺术中心外景](https://www.cguardian.com/assets/background.webp)和[中国嘉德标识](https://www.cguardian.com/assets/logo.png)来自[中国嘉德官网](https://www.cguardian.com/)，随页面构建发布。替换素材时请核对来源、画面和元数据，更新 `scripts/audit-public.mjs` 中对应文件的 SHA-256 摘要。
+
 ## 3. 配置 Vercel
 
 仓库将函数放在新加坡 `sin1`，与本项目的 Neon 计算端点同区。若更换数据库区域，请同步检查 [Vercel 函数区域](https://vercel.com/docs/functions/configuring-functions/region)。旧部署若仍指定 `gpt-4.1-mini`，删除这项覆盖或更新为下方型号。

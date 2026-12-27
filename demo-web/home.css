@@ -1,127 +1,177 @@
 :root {
-  --color-primary: #b52030;
-  --paper: #faf9f6;
-  --ink: #262822;
-  --rule: #dcd8ce;
-  --serif: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'SimSun', serif;
-  --margin: clamp(28px, 7vw, 144px);
+  --color-primary: #a73843;
+  --theme: #142133;
+  --secondary: #535b65;
+  --rule: rgb(175 177 196 / 36%);
+  --gutter: clamp(30px, 5vw, 96px);
 }
 
 body {
   margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: #fff;
+  color: var(--theme);
+  font-family: Avenir, Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .auction-home {
-  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  padding-bottom: calc(72px + env(safe-area-inset-bottom));
 }
 
-.masthead,
-.examples header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.frame {
+  width: min(1424px, 100% - 2 * var(--gutter));
+  margin-inline: auto;
+}
+
+.auction-home :is(a, button) {
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.auction-home button {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+.auction-home :is(a, button):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 4px;
 }
 
 .masthead {
-  padding: 20px var(--margin);
-  font-size: 14px;
-  letter-spacing: 0.16em;
-  color: #716552;
+  display: flex;
+  align-items: center;
+  min-height: clamp(88px, 7vw, 116px);
+  gap: clamp(40px, 5vw, 92px);
 }
 
-.wordmark {
-  width: fit-content;
-  line-height: 1;
-  font: 700 27px/1.15 var(--serif);
-  letter-spacing: 0.15em;
-  color: var(--color-primary);
-}
-
-.wordmark small {
+.wordmark img {
   display: block;
-  margin-top: 5px;
-  font:
-    11px/1 Georgia,
-    serif;
-  letter-spacing: 0.12em;
+  width: clamp(225px, 19vw, 285px);
+  margin-left: -1.9%;
+  height: auto;
+}
+
+.masthead nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(24px, 3.6vw, 60px);
+  white-space: nowrap;
+  font-size: 16px;
+}
+
+.masthead nav > * {
+  position: relative;
+  line-height: 44px;
+}
+
+.masthead nav > *::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 30px;
+  height: 2px;
+  background: var(--color-primary);
+  transform: translateX(-50%) scaleX(0);
+}
+
+.masthead nav > :is([aria-current], :hover, :focus-visible)::after {
+  transform: translateX(-50%);
+}
+
+.demo-label {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--secondary);
+  white-space: nowrap;
 }
 
 .landscape {
-  min-height: clamp(260px, 39vh, 480px);
-  display: flex;
+  position: relative;
+  isolation: isolate;
+  display: grid;
   align-items: center;
-  background: #eee9df url('./river.svg') center center / cover no-repeat;
+  height: clamp(272px, min(28vw, 42vh), 506px);
+  background-color: #344154;
+  color: white;
 }
 
-.caption {
-  padding-left: var(--margin);
-  font-family: var(--serif);
+.landscape img,
+.landscape::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
 }
 
-.caption p {
-  color: #4f514a;
-  margin: 0;
-  font-size: clamp(14px, 1.2vw, 21px);
-  letter-spacing: 0.36em;
+.landscape img {
+  object-fit: cover;
+  object-position: 50% 26%;
 }
 
-.caption p:first-child {
-  color: #873732;
-  font-weight: bold;
+.landscape::after {
+  content: '';
+  background: linear-gradient(90deg, rgb(12 22 36 / 59%), rgb(12 22 36 / 23%) 40%, transparent 69%);
 }
 
 .caption h1 {
-  margin: 0.24em 0 0.35em -0.04em;
-  font:
-    500 clamp(54px, 5.5vw, 105px) / 1.25 'STKaiti',
-    'KaiTi',
-    var(--serif);
-  letter-spacing: 0.13em;
+  margin: 0;
+  font-weight: 500;
+  font-size: clamp(38px, 3.5vw, 62px);
+  letter-spacing: 0.09em;
+  line-height: 1.35;
+}
+
+.caption p {
+  margin: 14px 0 0 2px;
+  font-size: clamp(13px, 1.03vw, 17px);
+  line-height: 1.5;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
 }
 
 .examples {
-  margin: clamp(30px, 5vh, 68px) var(--margin) 0;
-  max-width: min(890px, 100vw - var(--margin) - 484px);
+  margin-top: clamp(32px, 4.8vh, 62px);
+}
+
+.examples header,
+.examples button,
+.examples p {
+  max-width: min(920px, (100vw + 100%) / 2 - 474px);
 }
 
 .examples header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 12px;
-  border-bottom: 1px solid #938771;
-  padding-bottom: 15px;
+  border-bottom: 1px solid var(--theme);
+  padding-bottom: 16px;
 }
 
 .examples h2 {
-  flex-shrink: 0;
-  font: 600 24px/1.5 var(--serif);
+  flex: none;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.5;
   margin: 0;
-  letter-spacing: 0.12em;
 }
 
 .examples header span,
 .examples p {
-  color: #706d64;
+  color: var(--secondary);
   font-size: 13px;
   line-height: 1.8;
 }
 
 .examples p {
-  margin-top: 24px;
-}
-
-.auction-home button {
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-  border: 0;
-  background: none;
-}
-
-.auction-home button:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 3px;
+  margin-block: 22px 0;
 }
 
 .examples button {
@@ -129,21 +179,20 @@ body {
   width: 100%;
   align-items: center;
   grid-template-columns: max-content 1fr auto;
-  gap: clamp(12px, 2vw, 40px);
+  gap: clamp(16px, 2.3vw, 42px);
   border-bottom: 1px solid var(--rule);
   text-align: left;
-  line-height: 1.7;
-  padding: clamp(12px, 2.1vh, 26px) 0;
+  line-height: 1.6;
+  padding: clamp(14px, 2vh, 22px) 0;
 }
 
 .examples button span {
-  font-size: 13px;
-  color: #765e40;
-  letter-spacing: 0.1em;
+  font-size: 14px;
+  color: var(--color-primary);
 }
 
 .examples button svg {
-  color: #786f61;
+  color: var(--secondary);
 }
 
 .examples button:hover,
@@ -151,7 +200,7 @@ body {
   color: var(--color-primary);
 }
 
-button.open-chat {
+.auction-home .open-chat {
   position: fixed;
   right: 28px;
   bottom: calc(26px + env(safe-area-inset-bottom));
@@ -162,7 +211,7 @@ button.open-chat {
   border-radius: 40px;
   background: var(--color-primary);
   color: white;
-  box-shadow: 0 3px 12px #3b201723;
+  box-shadow: 0 3px 12px #14213323;
 }
 
 .open-chat svg {
@@ -170,68 +219,140 @@ button.open-chat {
 }
 
 @media (width < 64rem) {
-  .examples {
-    max-width: none;
+  .masthead {
+    gap: 28px;
   }
-
-  .landscape {
-    min-height: clamp(210px, 34vw, 340px);
-    background-position: 40% center;
+  .masthead nav {
+    gap: 22px;
+  }
+  .examples header,
+  .examples button,
+  .examples p {
+    max-width: none;
   }
 }
 
-@media (width < 42rem) {
+@media (width < 52rem) {
   :root {
-    --margin: 5.5vw;
+    --gutter: 5vw;
   }
-
   .masthead {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0;
+    padding-top: 7px;
+  }
+  .wordmark img {
+    width: clamp(165px, 46vw, 235px);
+    margin-left: -0.9vw;
+  }
+  .masthead nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: space-between;
+    font-size: 15px;
+    gap: 8px;
+    margin-block: 2px 9px;
+  }
+  .masthead nav > * {
+    line-height: 40px;
+  }
+  .demo-label {
     font-size: 12px;
-    padding-block: 16px;
   }
-
-  .wordmark {
-    font-size: 22px;
-  }
-
-  .wordmark small {
-    font-size: 9px;
-  }
-
-  .caption h1 {
-    font-size: 10vw;
-  }
-
-  .caption p {
-    font-size: 13px;
-  }
-
   .landscape {
-    background-position: 37% center;
+    height: clamp(210px, 49vw, 300px);
   }
-
+  .landscape img {
+    object-position: 50% 28%;
+  }
+  .caption h1 {
+    font-size: clamp(27px, 6vw, 38px);
+  }
+  .caption p {
+    font-size: 11px;
+    letter-spacing: 0.17em;
+    margin-top: 8px;
+  }
+  .examples {
+    margin-top: 26px;
+  }
   .examples h2 {
-    font-size: 21px;
+    font-size: 20px;
   }
-
+  .examples header {
+    padding-bottom: 12px;
+  }
   .examples header span,
   .examples p {
     font-size: 12px;
   }
-
   .examples button {
     gap: 4px;
     font-size: 15px;
     grid-template-columns: 1fr auto;
   }
-
   .examples button span {
     grid-column: 1 / -1;
-    font-size: 12px;
+    font-size: 13px;
+  }
+  .auction-home .open-chat {
+    right: var(--gutter);
+    bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Reserve the corner occupied by the floating panel on short desktop windows. */
+@media (width >= 64rem) and (height < 46rem) {
+  .masthead {
+    position: relative;
+    gap: 24px;
   }
 
-  button.open-chat {
-    right: var(--margin);
-    bottom: calc(16px + env(safe-area-inset-bottom));
+  .wordmark img {
+    width: 190px;
+    margin-top: -18px;
+  }
+
+  .masthead nav {
+    gap: 22px;
+  }
+
+  .demo-label {
+    position: absolute;
+    left: 0;
+    bottom: 9px;
+    font-size: 12px;
+  }
+}
+
+@media (width < 52rem) and (height < 48rem) {
+  .landscape {
+    height: clamp(116px, 22svh, 174px);
+  }
+  .examples {
+    margin-top: 16px;
+  }
+  .examples header {
+    padding-bottom: 8px;
+  }
+  .examples button {
+    gap: 2px;
+    padding-block: 9px;
+  }
+  .examples p {
+    margin-top: 12px;
+  }
+}
+
+@media (width < 52rem) and (height < 40rem) {
+  .auction-home .open-chat {
+    padding: 12px;
+  }
+  .open-chat span {
+    display: none;
+  }
+  .examples p {
+    padding-inline-end: 60px;
   }
 }

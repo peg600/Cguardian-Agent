@@ -7,6 +7,11 @@ const visible = ref(window.matchMedia('(width >= 64rem)').matches);
 const panel = ref();
 const launcher = ref();
 const hint = ref('');
+const services = [
+  ['拍卖日程', '最近有哪些拍卖会？'],
+  ['竞买指南', '第一次参拍需要准备哪些材料？'],
+  ['预约咨询', '我想预约咨询'],
+];
 const examples = [
   ['专场咨询', '墨韵清赏专场在哪个厅？保证金是多少？'],
   ['拍品查询', '云山客的《溪山小景》画了什么？'],
@@ -36,18 +41,42 @@ async function close() {
 
 <template>
   <main class="auction-home">
-    <header class="masthead">
-      <div class="wordmark">中国嘉德<small>CHINA GUARDIAN</small></div>
-      <span>智能客服演示</span>
+    <header id="home" class="masthead frame">
+      <a
+        class="wordmark"
+        href="https://www.cguardian.com/"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <img src="./assets/china-guardian.png" width="783" height="190" alt="中国嘉德官网" />
+      </a>
+      <nav aria-label="首页导航">
+        <a href="#home" aria-current="page">首页</a>
+        <button
+          v-for="[label, question] in services"
+          :key="label"
+          type="button"
+          @click="ask(question)"
+        >
+          {{ label }}
+        </button>
+      </nav>
+      <span class="demo-label">智能客服演示</span>
     </header>
     <section class="landscape" aria-labelledby="feature">
-      <div class="caption">
-        <p>嘉德秋季雅集</p>
-        <h1 id="feature">墨韵清赏</h1>
-        <p>中国书画专场</p>
+      <img
+        src="./assets/guardian-art-center.webp"
+        width="3840"
+        height="2560"
+        alt=""
+        fetchpriority="high"
+      />
+      <div class="frame caption">
+        <h1 id="feature">嘉德艺术中心</h1>
+        <p lang="en">Guardian Art Center</p>
       </div>
     </section>
-    <section class="examples" aria-labelledby="questions">
+    <section class="examples frame" aria-labelledby="questions">
       <header>
         <h2 id="questions">咨询示例</h2>
         <span role="status">{{ hint || '选择问题填入对话框' }}</span>
@@ -81,8 +110,15 @@ async function close() {
       notice="演示数据 · 不受理真实预约，请勿填写个人信息"
       @close="close"
     />
-    <button v-else ref="launcher" class="open-chat" type="button" @click="visible = true">
-      <ChatIcon name="service" />智能客服
+    <button
+      v-else
+      ref="launcher"
+      class="open-chat"
+      aria-label="智能客服"
+      type="button"
+      @click="visible = true"
+    >
+      <ChatIcon name="service" /><span>智能客服</span>
     </button>
   </main>
 </template>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,17 @@ const safeTrees = new Set([
   'infra',
   'knowledge',
   'tests',
+]);
+// Binary assets are approved by exact path and digest, never by extension.
+const images = new Map([
+  [
+    'demo-web/assets/guardian-art-center.webp',
+    '13a02776f1c3876145a8a72574acdc632ac7f1dc76675b12a947b405091a2f5f',
+  ],
+  [
+    'demo-web/assets/china-guardian.png',
+    'b27a62462f9d8902399b02d7f55706c7b1b3709f0399dfededf4bad0afcb0640',
+  ],
 ]);
 const extensions = /\.(?:ts|js|mjs|css|vue|html|json|sql|yaml|md|py|svg|ocr)$/u;
 const envTemplates = new Set(['.env.example', '.env.self-hosted.example']);
@@ -83,6 +95,14 @@ function visit(directory = '') {
     if (ent.isDirectory()) {
       if (!directory && !safeTrees.has(ent.name)) errors.push(rel + ' unreviewed directory');
       else visit(rel);
+      continue;
+    }
+    if (ent.isFile() && images.has(rel)) {
+      const digest = createHash('sha256')
+        .update(readFileSync(join(root, rel)))
+        .digest('hex');
+      if (digest !== images.get(rel)) errors.push(rel + ' unexpected image content');
+      files.push(rel);
       continue;
     }
     if (!ent.isFile() || !(plainNames.has(ent.name) || extensions.test(rel))) {

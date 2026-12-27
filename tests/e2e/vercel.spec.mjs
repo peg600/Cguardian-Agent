@@ -21,14 +21,11 @@ test('deployed handler streams the sample answers to the production widget', asy
       return api(req, res);
     }
     const path = url.pathname === '/' ? '/index.html' : url.pathname;
-    if (path !== '/index.html' && !/^\/assets\/[\w-]+\.(js|css)$/.test(path))
-      return res.writeHead(404).end();
+    const types = { js: 'text/javascript', css: 'text/css', png: 'image/png', webp: 'image/webp' };
+    const asset = /^\/assets\/[\w-]+\.(js|css|png|webp)$/.exec(path);
+    if (path !== '/index.html' && !asset) return res.writeHead(404).end();
     const body = await readFile('dist' + path);
-    const mime = path.endsWith('.js')
-      ? 'text/javascript'
-      : path.endsWith('.css')
-        ? 'text/css'
-        : 'text/html';
+    const mime = asset ? types[asset[1]] : 'text/html';
     res.writeHead(200, { 'Content-Type': mime + '; charset=utf-8' }).end(body);
   });
   server.listen(0, '127.0.0.1');
@@ -99,7 +96,19 @@ test('deployed handler streams the sample answers to the production widget', asy
       await expect(page.getByRole('dialog')).toContainText(answer, { timeout: 10000 });
     }
     await page.goto(origin);
+    for (const image of ['.wordmark img', '.landscape img']) {
+      await expect
+        .poll(() => page.locator(image).evaluate((el) => el.naturalWidth))
+        .toBeGreaterThan(0);
+    }
     const dialog = page.getByRole('dialog');
+    await page.getByRole('navigation').getByRole('button', { name: '竞买指南' }).click();
+    const composer = dialog.getByRole('textbox', { name: '输入问题' });
+    await expect(composer).toHaveValue('第一次参拍需要准备哪些材料？');
+    await composer.fill('保留我的问题');
+    await page.getByRole('navigation').getByRole('button', { name: '拍卖日程' }).click();
+    await expect(composer).toHaveValue('保留我的问题');
+    await composer.fill('');
     const shortcut = (name) => dialog.getByRole('button', { name, exact: true }).click();
     await shortcut('拍卖日程');
     await expect(dialog).toContainText('拍卖日程（北京时间）', { timeout: 10000 });
