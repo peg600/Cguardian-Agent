@@ -1,9 +1,16 @@
 import { z } from 'zod';
 import { auctionSubjectSchema } from '@auction/contracts';
+import { consultationReference } from '../agent/continuation.js';
 import { consultationIntent, type FormTask } from '../agent/planner.js';
 import type { StructuredModel } from '../adapters/deepseek.js';
 
-import { sessionNames as names } from './catalogue.js';
+import {
+  guideAliases,
+  guideTitleScore,
+  hasGuideMatch,
+  overlap,
+  sessionNames as names,
+} from './catalogue.js';
 
 const filters = {
   q: null,
@@ -15,18 +22,32 @@ const filters = {
   recommend: false,
 };
 
+const plannerInput = z.object({
+  question: z.string(),
+  consultationSession: z.object({ title: z.string() }).optional(),
+  memory: z
+    .object({ preferences: z.object({ city: z.string().optional() }).optional() })
+    .optional(),
+});
+
 // Only the structured model port is simulated. The host still checks the plan,
 // executes the real domain graphs, binds scope and authorizes any form action.
-function propose(text: string) {
+function propose({ question: text, consultationSession }: z.infer<typeof plannerInput>) {
   const tasks: FormTask[] = [];
-  const name = names.find((s) => text.includes(s));
   const title = /《([^》]{1,80})》/u.exec(text)?.[1];
+  const reference = consultationReference.test(text);
+  const name =
+    names.find((s) => text.includes(s)) ??
+    (!title && reference ? names.find((s) => consultationSession?.title.includes(s)) : undefined);
   const appointment = consultationIntent(text);
   const page = Number(/第\s*(\d{1,3})\s*页/u.exec(text)?.[1] ?? 1);
   const fee = /保证金|押金|佣金/.test(text);
   const pickup = /代领|代取|委托.{0,8}提货/.test(text) && !/哪儿|哪里|地点|地址|几点/.test(text);
   const wantsDetails = /在哪|地址|哪.*厅|几点|时间|位置|日期/.test(text);
   const scope = name || title;
+  const scopedRule = Boolean(
+    scope && (fee || hasGuideMatch(text.replace(scope, '').replace(consultationReference, ''))),
+  );
   const parts = text.split(/[？?，,。]/u).filter(Boolean);
   const currentEvent = /进行中?的(?:这场|拍卖会)/u.test(text);
   const remaining = /还[有剩]|剩余|没结束|未结束/u.test(text);
@@ -75,7 +96,7 @@ function propose(text: string) {
       type: 'auction',
       dependsOn: [],
       question: name ? name + '专场详情' : '查询拍卖日程',
-      visibility: name && fee && !wantsDetails ? 'internal' : 'user',
+      visibility: name && scopedRule && !wantsDetails ? 'internal' : 'user',
       arguments: {
         ...filters,
         intent: name ? 'session_detail' : 'sessions',
@@ -86,20 +107,16 @@ function propose(text: string) {
       },
     });
   }
-  if (fee && scope)
+  if (scopedRule)
     tasks.push({
       taskId: 'rules',
       type: 'knowledge',
       dependsOn: ['item'],
       visibility: 'user',
-      question: /佣金/.test(text)
-        ? '该专场佣金是多少？'
-        : /退|多久|几天|何时|什么时候/.test(text)
-          ? '该专场保证金如何退还？'
-          : '该专场保证金是多少？',
+      question: text,
       arguments: filters,
     });
-  if (pickup || /什么是预展|什么是拍卖预展|预展是什么/.test(text))
+  if (!scopedRule && (pickup || /什么是预展|什么是拍卖预展|预展是什么/.test(text)))
     tasks.push({
       taskId: 'guide',
       type: 'knowledge',
@@ -108,7 +125,7 @@ function propose(text: string) {
       question: pickup ? '委托他人代领拍品需要什么材料？' : '什么是拍卖预展？',
       arguments: filters,
     });
-  if (appointment === 'explicit' || (appointment === 'missing_evidence' && fee && scope)) {
+  if (appointment === 'explicit' || (appointment === 'missing_evidence' && scopedRule)) {
     tasks.push({
       taskId: 'booking',
       type: 'consultation',
@@ -139,15 +156,9 @@ export const localModel: StructuredModel = {
 
     // Simulate the structured model port in the offline database and browser suites.
     if (name === 'research_plan') {
-      const { question, memory } = z
-        .object({
-          question: z.string(),
-          memory: z
-            .object({ preferences: z.object({ city: z.string().optional() }).optional() })
-            .optional(),
-        })
-        .parse(input);
-      const { tasks } = propose(question);
+      const plan = plannerInput.parse(input);
+      const { memory } = plan;
+      const { tasks } = propose(plan);
       const goals = tasks.map((t) => {
         const a = t.arguments;
         const tool = t.type === 'knowledge' ? 'guides' : a.lot ? 'lots' : 'sessions';
@@ -170,6 +181,42 @@ export const localModel: StructuredModel = {
         };
       });
       return schema.parse({ goals });
+    }
+    if (name === 'policy_evidence_selection') {
+      const row = z.object({ row: z.number(), title: z.string(), text: z.string() });
+      const { question, targets, specific, general } = z
+        .object({
+          question: z.string(),
+          targets: z.array(z.object({ target: z.number(), title: z.string() })),
+          specific: z.array(row.extend({ target: z.number() })),
+          general: z.array(row),
+        })
+        .parse(input);
+      // Simulate selecting complementary records using only text overlap. The
+      // production model judges meaning, and the host validates both sets.
+      const query = targets.reduce((q, t) => q.replaceAll(t.title.split('—')[0]!, ''), question);
+      const minimum = Math.max(1, guideTitleScore(query));
+      const local = specific.filter((c) => overlap(query, c.text) >= minimum);
+      const known = local.map((c) => c.text).join(' ');
+      const extra = [...new Intl.Segmenter('zh', { granularity: 'word' }).segment(query)].filter(
+        (s) => s.isWordLike && s.segment.length > 1 && !known.includes(s.segment),
+      );
+      const candidates = general.filter(
+        (c) =>
+          overlap(query, c.text) >= minimum &&
+          extra.some(
+            ({ segment }) =>
+              guideAliases(c.title).includes(segment) ||
+              [...segment].some((ch) => c.text.includes(ch) && !known.includes(ch)),
+          ),
+      );
+      return schema.parse({
+        specific: local.map((c) => c.row),
+        general: candidates.slice(0, 2).map((c) => c.row),
+        incomplete: targets
+          .filter((t) => !local.some((c) => c.target === t.target) || candidates.length)
+          .map((t) => t.target),
+      });
     }
     if (name === 'research_select') {
       const { goal, followUp, candidates } = z
@@ -214,8 +261,7 @@ export const localModel: StructuredModel = {
     }
     if (name === 'research_check') return schema.parse({ issues: [] });
     if (name === 'customer_plan_v2' || name === 'customer_plan') {
-      const { question } = z.object({ question: z.string() }).parse(input);
-      return schema.parse(propose(question));
+      return schema.parse(propose(plannerInput.parse(input)));
     }
     if (name === 'customer_response') {
       const { facts, blocks, evidence } = z

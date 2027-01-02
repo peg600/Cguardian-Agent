@@ -44,13 +44,16 @@ type DraftRow = {
   runId: string;
   conversationId: string;
   fields: unknown;
+  auctionSessionTitle: string | null;
   version: number;
   confirmedVersion: number | null;
   status: FormDraft['status'];
   updatedAt: Date;
 };
-const draftColumns =
-  'id, run_id AS "runId", conversation_id AS "conversationId", fields, version, confirmed_version AS "confirmedVersion", status, updated_at AS "updatedAt"';
+const draftColumns = `id, run_id AS "runId", conversation_id AS "conversationId", fields, version,
+  confirmed_version AS "confirmedVersion", status, updated_at AS "updatedAt",
+  (SELECT a.title FROM app.auctions a JOIN app.auction_events e ON e.id=a.event_id AND e.is_demo=a.is_demo
+   WHERE a.id=form_drafts.fields->>'auctionSessionId') AS "auctionSessionTitle"`;
 const runColumns =
   'r.id, r.conversation_id AS "conversationId", c.visitor_id AS "visitorId", r.status, r.interrupt_id AS "interruptId", r.pending_resume AS "pendingResume", r.resume_count AS "resumeCount", r.response_deadline_at AS "responseDeadlineAt"';
 const fail = (code: string, message: string, status = 409) =>
@@ -479,7 +482,8 @@ export function createFormRepository(pool = createLazyPool()): FormRepository {
         const text =
           input.action === 'confirm'
             ? `确认提交参拍咨询预约（草稿版本${input.expectedVersion}）。`
-            : (input.text ?? '已补充参拍咨询表单字段。');
+            : (input.text ??
+              (input.fields?.auctionSessionId ? '已从目录选择专场。' : '已补充参拍咨询表单字段。'));
         await message(client, run, 'user', text, 'resume', input.requestId, now);
         const result = await status(client, run.id);
         await saveOperation(client, run, 'form.resume', input.requestId, requestHash, result, now);
@@ -576,6 +580,7 @@ export function createFormRepository(pool = createLazyPool()): FormRepository {
               source.sequence,
               source.question,
               now,
+              true,
             );
             await client.query(
               `INSERT INTO app.workflow_runs (id, conversation_id, user_message_id, input, execution_mode, history, created_at, updated_at, response_deadline_at)

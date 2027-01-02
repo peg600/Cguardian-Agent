@@ -442,6 +442,8 @@ export function createConversationRepository(pool = createLazyPool()): Conversat
           current.nextSequence,
           dispatch?.question ?? input.content,
           now,
+          dispatch?.kind === 'ask' ||
+            (dispatch?.kind === 'resume' && !Object.hasOwn(dispatch.fields, 'auctionSessionId')),
         );
         const inserted = await client.query<MessageRow>(
           `INSERT INTO app.messages (id, conversation_id, client_message_id, role, content, sequence, created_at, chat_follow_up)

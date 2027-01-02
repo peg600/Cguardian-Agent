@@ -23,6 +23,8 @@ export const formDraftSchema = z.object({
   runId: z.uuid(),
   conversationId: z.uuid(),
   fields: consultationFieldsSchema,
+  // Display only. The visitor submits an ID, never a catalogue title.
+  auctionSessionTitle: z.string().nullish(),
   version: z.number().int().positive(),
   confirmedVersion: z.number().int().positive().nullable(),
   status: z.enum(['collecting', 'ready', 'submitted', 'cancelled']),

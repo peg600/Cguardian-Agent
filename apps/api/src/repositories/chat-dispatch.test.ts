@@ -7,6 +7,12 @@ const formRunId = '2c214a38-63f3-429e-b136-c528027a2d77';
 const clientMessageId = '3aa67b24-35f7-4486-a750-fd3fea06ab1c';
 const now = new Date('2026-11-27T00:00:00Z');
 const question = '这周末有什么拍卖会？';
+const consultationSession = {
+  sessionId: 'demo-session-autumn-ink',
+  eventId: 'demo-event-autumn-2026',
+  title: '墨韵清赏——中国书画演示专场',
+  eventTitle: '嘉德秋季雅集',
+};
 const input = { clientMessageId, content: `我叫演示访客，${question}` };
 const formUpdate = {
   kind: 'resume',
@@ -62,6 +68,8 @@ function fixture(version = 2, availableAuction = true) {
       ];
     } else if (sql.includes('FROM app.messages') && sql.includes('client_message_id =')) {
       rows = inserted ? [{ ...original, outputKey: storedOutputKey }] : [];
+    } else if (sql.startsWith('SELECT a.id AS "sessionId"')) {
+      rows = availableAuction && values[0] === conversationId ? [consultationSession] : [];
     } else if (sql.includes('SELECT') && sql.includes('app.form_drafts')) {
       rows = [form];
     } else if (sql.startsWith('SELECT a.id FROM app.auctions')) {
@@ -201,6 +209,7 @@ describe('unified input message dispatch', () => {
 
   it('queues a standalone question as read-only while the form remains waiting', async () => {
     const { query, repository } = fixture();
+    const question = '这个拍场保证金如何缴纳';
     const result = await repository.send(
       'digest',
       conversationId,
@@ -215,7 +224,26 @@ describe('unified input message dispatch', () => {
     );
     expect(questionWrite?.[1]).toEqual(expect.arrayContaining([result.data.id, question]));
     expect(questionWrite?.[1]?.at(-1)).toBe('read_only');
+    expect(JSON.parse(String(questionWrite?.[1]?.[4]))).toEqual({
+      version: 2,
+      memory: { preferences: {} },
+      compactedLists: 0,
+      history: [],
+      consultationSession,
+    });
     expect(query.mock.calls.some(([sql]) => sql.includes('pending_resume'))).toBe(false);
+  });
+  it('does not attach a draft to normal requests or fall back to the old choice on an invalid switch', async () => {
+    for (const route of [
+      undefined,
+      { ...dispatch, fields: { auctionSessionId: 'demo-missing' } },
+    ]) {
+      const { query, repository } = fixture(2, false);
+      await repository.send('digest', conversationId, input, now, route);
+      expect(query.mock.calls.some(([sql]) => sql.startsWith('SELECT a.id AS "sessionId"'))).toBe(
+        false,
+      );
+    }
   });
 
   it('persists a chat clarification once without queuing or resuming a run', async () => {

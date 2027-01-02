@@ -143,12 +143,16 @@ export function eventOutcome(data: EventList) {
 
 export const policyDataSchema = z.strictObject({
   kind: z.literal('policy'),
+  // These references explain the general procedure. They never establish
+  // coverage or eligibility for a particular session or lot.
+  generalSourceIds: z.array(z.string().min(1).max(200)).min(1).max(5).optional(),
   selection: z.enum(['no_match', 'truncated', 'ambiguous']).optional(),
   conflict: z.literal(true).optional(),
   coverage: z
     .array(
       z.strictObject({
         scope: sessionRefSchema,
+        incomplete: z.literal(true).optional(),
         lotIds: z.array(lotIdSchema).max(5).optional(),
         missingLotIds: z.array(lotIdSchema).min(1).max(5).optional(),
         lotSources: z
@@ -199,7 +203,14 @@ export const domainAnswerSchema = publicAnswerSchema
     }
     const ids = new Set(sources.map((s) => s.id));
     const covered = data.coverage.filter((c) => c.sourceIds.length);
+    const general = new Set(data.generalSourceIds);
     if (
+      general.size !== (data.generalSourceIds?.length ?? 0) ||
+      (general.size > 0 &&
+        !data.coverage.some(
+          (c) => c.incomplete || !c.sourceIds.length || c.missingLotIds?.length,
+        )) ||
+      [...general].some((id) => !ids.has(id)) ||
       ((data.selection === 'no_match' || data.selection === 'ambiguous') &&
         (data.coverage.length || sources.length)) ||
       (data.conflict && sources.length === 0) ||
@@ -208,7 +219,7 @@ export const domainAnswerSchema = publicAnswerSchema
       new Set(data.coverage.map((c) => c.scope.sessionId)).size !== data.coverage.length ||
       data.coverage.some(
         (c) =>
-          c.sourceIds.some((id) => !ids.has(id)) ||
+          c.sourceIds.some((id) => !ids.has(id) || general.has(id)) ||
           c.missingLotIds?.some((id) => !c.lotIds?.includes(id)) ||
           new Set(c.missingLotIds).size !== (c.missingLotIds?.length ?? 0) ||
           new Set(c.lotSources?.map((v) => v.lotId)).size !== (c.lotSources?.length ?? 0) ||
@@ -222,7 +233,7 @@ export const domainAnswerSchema = publicAnswerSchema
       invalid();
     if (
       data.coverage.length &&
-      sources.some((s) => !covered.some((c) => c.sourceIds.includes(s.id)))
+      sources.some((s) => !general.has(s.id) && !covered.some((c) => c.sourceIds.includes(s.id)))
     )
       invalid();
   });
@@ -254,7 +265,7 @@ export function policyOutcome(data: PolicyData, sourceCount: number) {
   if (!sourceCount) return 'insufficient_evidence';
   return data.conflict ||
     data.selection === 'truncated' ||
-    data.coverage.some((c) => !c.sourceIds.length || c.missingLotIds?.length)
+    data.coverage.some((c) => c.incomplete || !c.sourceIds.length || c.missingLotIds?.length)
     ? 'partial'
     : 'answered';
 }

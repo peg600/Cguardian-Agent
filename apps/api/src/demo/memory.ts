@@ -88,7 +88,11 @@ type MemoryForms = { runtime: FormRuntime; current(): FormDraft | null; submissi
  * In-memory stand-in for the PostgreSQL form repository. It mirrors the observable
  * contract (draft versions, missing fields, receipt) without touching the database.
  */
-export function createMemoryForms(runId: string, conversationId: string): MemoryForms {
+export function createMemoryForms(
+  runId: string,
+  conversationId: string,
+  sessions: Pick<AuctionSession, 'id' | 'title'>[] = [],
+): MemoryForms {
   const draftId = randomUUID();
   const fields: ConsultationFields = {
     name: null,
@@ -121,6 +125,7 @@ export function createMemoryForms(runId: string, conversationId: string): Memory
     runId,
     conversationId,
     fields: { ...fields },
+    auctionSessionTitle: sessions.find((s) => s.id === fields.auctionSessionId)?.title,
     version: Math.max(version, 1),
     confirmedVersion,
     status,

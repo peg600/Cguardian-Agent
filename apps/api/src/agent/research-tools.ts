@@ -7,6 +7,7 @@ import {
   type AnswerSource,
 } from '@auction/contracts';
 import { z } from 'zod';
+import { appliesTo } from '../adapters/ragflow.js';
 import type { EngineDependencies } from './engine.js';
 import { lotSummarySchema, type LotSummary } from './lot-schemas.js';
 import { sessionRefSchema, type SessionRef } from './protocol.js';
@@ -19,7 +20,7 @@ import type { Fact, Goal } from './research-contract.js';
 export const guidePageSize = 10;
 export type ResearchServices = Pick<
   EngineDependencies,
-  'auctions' | 'model' | 'lots' | 'guides' | 'retriever' | 'toolTimeout'
+  'auctions' | 'model' | 'lots' | 'guides' | 'retriever' | 'reranker' | 'toolTimeout'
 >;
 export type Candidate = {
   fact: Fact;
@@ -27,7 +28,6 @@ export type Candidate = {
   session?: SessionRef;
   lot?: LotSummary;
   source?: AnswerSource;
-  lotScope?: string;
 };
 
 const date = new Intl.DateTimeFormat('zh-CN', {
@@ -88,21 +88,15 @@ function sessionCandidate(s: AuctionSession): Candidate {
     },
   };
 }
-function policyFact(source: AnswerSource, session?: SessionRef, lot?: LotSummary): Candidate {
+export function policyFact(source: AnswerSource, applies = '通用指南'): Candidate {
   return {
     source,
-    ...(session && { session }),
-    ...(lot && { lotScope: lot.lotId }),
     fact: {
       kind: 'guide',
       title: source.title,
       sourceId: source.id,
       fields: {
-        适用: lot
-          ? '仅图录号 ' + lot.itemCode + '《' + lot.title + '》'
-          : session
-            ? auctionTitle({ title: session.title, isDemo: session.sessionId.startsWith('demo-') })
-            : '通用指南',
+        适用: applies,
         资料: source.excerpt,
         ...(source.originalText && { 原文: source.originalText.slice(0, 2000) }),
       },
@@ -110,13 +104,7 @@ function policyFact(source: AnswerSource, session?: SessionRef, lot?: LotSummary
   };
 }
 
-export function researchTools(
-  deps: ResearchServices,
-  goal: Goal,
-  options: RuntimeOptions,
-  scopes: SessionRef[],
-  references: LotSummary[],
-) {
+export function researchTools(deps: ResearchServices, goal: Goal, options: RuntimeOptions) {
   const { tool, filters } = goal;
   const { city, titleContains, artistName, itemCode, channel, role } = filters;
   const audience = { ...(role && { role }), ...(channel && { channel }) };
@@ -240,37 +228,19 @@ export function researchTools(
             }));
         });
       case 'guides': {
-        // Bound queries never fall back to a general policy or an adjacent sale.
-        const targets = scopes.length ? scopes : [undefined];
-        const groups = await Promise.all(
-          targets.map((session) =>
-            call('search_policies', async (signal) => {
-              const scope = session && {
-                kind: 'session' as const,
-                eventId: session.eventId,
-                sessionId: session.sessionId,
-              };
-              const lotIds = references
-                .filter((l) => l.sessionId === session?.sessionId)
-                .map((l) => l.lotId);
-              const hits = await deps.retriever.retrieve(
-                targets.length > 1 ? '' : goal.objective,
-                signal,
-                scope,
-                { ...audience, ...(lotIds.length && { lotIds }) },
-                budget,
-              );
-              return hits.slice(0, guidePageSize).flatMap((hit) => {
-                const id = hit.scope?.kind === 'session' ? hit.scope.lotId : undefined;
-                const lot = id
-                  ? references.find((l) => l.sessionId === session?.sessionId && l.lotId === id)
-                  : undefined;
-                return id && !lot ? [] : [policyFact(answerSourceSchema.parse(hit), session, lot)];
-              });
-            }),
-          ),
-        );
-        return groups.flat();
+        return call('search_policies', async (signal) => {
+          const hits = await deps.retriever.retrieve(
+            goal.objective,
+            signal,
+            undefined,
+            audience,
+            budget,
+          );
+          return hits
+            .filter((hit) => appliesTo(hit.scope, undefined, audience))
+            .slice(0, guidePageSize)
+            .map((hit) => policyFact(answerSourceSchema.parse(hit)));
+        });
       }
       case 'clarify':
         return [];
@@ -283,7 +253,7 @@ export function researchTools(
     indexes: number[],
     limit?: number,
   ): Promise<Candidate[]> {
-    if (tool === 'guides' && !scopes.length && deps.guides) {
+    if (tool === 'guides' && deps.guides) {
       const all = await call('fast_retrieval', (signal) => deps.guides!(signal, audience), limit);
       const seen = new Set(rows.map((r) => r.source?.id));
       return [...rows, ...all.filter((s) => !seen.has(s.id)).map((s) => policyFact(s))];

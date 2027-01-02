@@ -125,6 +125,58 @@ describe('local desk over HTTP and the checkpointed graph', () => {
     expect(opened.form.status).toBe('collecting');
     expect(opened.answer).not.toMatch(/example\.com|\/sessions\//);
   });
+  it('names the selected session and uses it for side questions until the visitor changes or cancels it', async () => {
+    const { ask, post } = setup();
+    const { sessionId, form } = await ask('我想预约咨询');
+    const choose = async (version: number, auctionSessionId: string) => {
+      const result = await post({
+        sessionId,
+        version,
+        action: 'prepare',
+        fields: { ...fields, auctionSessionId, question: '保证金怎么缴' },
+      });
+      expect(result.statusCode, result.body).toBe(200);
+      return result.json();
+    };
+    const ink = await choose(form.version, 'demo-session-autumn-ink');
+    expect(ink.answer).toContain('已记录：专场「墨韵清赏——中国书画演示专场」');
+    const how = await ask('这个拍场保证金如何缴纳', sessionId);
+    expect(how.answer).toContain('墨韵清赏');
+    expect(how.answer).toContain('2300');
+    expect(how.answer).toContain('通用指南');
+    expect(how.answer).toContain('签署竞买协议');
+    expect(how.answer).not.toMatch(/选择专场|请提供|demo-session|5,000/u);
+    expect(how.sources).toContainEqual(
+      expect.objectContaining({
+        title: '首次参拍与现场登记',
+        url: 'https://www.cguardian.com/help-center/buyers-guide?tabId=offlineAuctionGuide',
+      }),
+    );
+    expect(how.form).toEqual(ink.form);
+    const short = await ask('这个拍场保证金怎么缴？', sessionId);
+    expect(short.answer).toContain('2300');
+    expect(short.answer).toContain('通用指南');
+    const pickup = await ask('这个专场可以委托他人代领拍品吗？', sessionId);
+    expect(pickup.answer).toContain('未能确认');
+    expect(pickup.answer).toContain('提货授权书');
+    expect(pickup.answer).not.toContain('2300');
+    expect(pickup.sources).toContainEqual(
+      expect.objectContaining({ title: '自行提货与委托代领手续' }),
+    );
+    expect((await ask('这场的保证金是多少？', sessionId)).answer).toContain('2300');
+    expect((await ask('想了解一下我选的专场要交多少保证金？', sessionId)).answer).toContain('2300');
+    const other = await ask('玉色流光专场的保证金是多少？', sessionId);
+    expect(other.answer).not.toContain('2300');
+    expect(other.form).toEqual(ink.form);
+    const jade = await choose(ink.form.version, fields.auctionSessionId);
+    expect(jade.answer).toContain('玉色流光');
+    const changed = await ask('这个专场的保证金是多少？', sessionId);
+    expect(changed.answer).toContain('玉色流光');
+    expect(changed.answer).not.toMatch(/2300|墨韵清赏/u);
+    expect(changed.form).toEqual(jade.form);
+    await post({ sessionId, version: jade.form.version, action: 'cancel' });
+    expect((await ask('这个拍场保证金如何缴纳', sessionId)).choices).toHaveLength(2);
+  });
   it('isolates drafts, checks consent and version, preserves a side question and replays one receipt', async () => {
     const { ask, post } = setup();
     const { sessionId, form } = await ask(jade);

@@ -93,6 +93,151 @@ function general(question: string, retriever: KnowledgeRetriever) {
 }
 
 describe('bounded policy graph', () => {
+  it('retains partial facts, keeps a distinct general citation and rejects changes in scope', async () => {
+    const scoped = chunk('specific', '本场拍品出库须提前两日预约。', scope(0));
+    const shared = {
+      ...chunk('guide', '预约出库请在客户中心选择自提时段。'),
+      scope: { kind: 'general' as const },
+      title: '出库指南',
+    };
+    const retrieve = vi.fn<KnowledgeRetriever['retrieve']>(async (_q, _s, target) =>
+      target
+        ? [scoped]
+        : [
+            chunk('foreign', '其他场可直接提货。', scope(1)),
+            { ...shared, id: 'restricted', scope: { kind: 'general', channel: 'online' } },
+            { ...shared, id: 'unknown', scope: { kind: 'unknown' } },
+            shared,
+          ],
+    );
+    const current = vi.fn<NonNullable<KnowledgeRetriever['current']>>(async (sources, _s, target) =>
+      sources.every((s) => s.id === (target ? 'specific' : 'guide')),
+    );
+    const select: StructuredModel = {
+      async generate(name, schema, _prompt, input) {
+        expect(name).toBe('policy_evidence_selection');
+        expect(input).toMatchObject({
+          specific: [{ text: scoped.text }],
+          general: [{ text: shared.text }],
+        });
+        return schema.parse({ specific: [1], incomplete: [1], general: [1, 1] });
+      },
+    };
+    const result = domainAnswerSchema.parse(
+      await executePolicy(
+        { model: select, retriever: { retrieve, current } },
+        { ...task, question: '该场拍品如何预约出库？' },
+        [upstream(1)],
+        { signal },
+      ),
+    );
+    expect(result).toMatchObject({
+      outcome: 'partial',
+      data: {
+        coverage: [{ sourceIds: ['specific'], incomplete: true }],
+        generalSourceIds: ['guide'],
+      },
+      sources: [{ id: 'specific' }, { id: 'guide' }],
+    });
+    expect(result.answer).toContain(scoped.text);
+    expect(result.answer).toContain('通用指南');
+    expect(result.answer).toContain(shared.text);
+    expect(current).toHaveBeenCalledTimes(2);
+    expect(
+      domainAnswerSchema.safeParse({
+        ...result,
+        data: { ...result.data, generalSourceIds: ['specific', 'guide'] },
+      }).success,
+    ).toBe(false);
+    expect(
+      domainAnswerSchema.safeParse({
+        ...result,
+        data: { ...result.data, generalSourceIds: undefined },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('shows only a verified general procedure when the selected session has no rule, and drops expired or invalid citations', async () => {
+    const guide = {
+      ...chunk('photography', '使用照片前请向档案室提交申请。'),
+      scope: { kind: 'general' as const },
+    };
+    for (const [row, active] of [
+      [1, true],
+      [2, true],
+      [1, false],
+    ] as const) {
+      const result = await executePolicy(
+        {
+          model: {
+            async generate(_name, schema) {
+              return schema.parse({ specific: [], incomplete: [1], general: [row] });
+            },
+          },
+          retriever: {
+            retrieve: async (_q, _s, target) => (target ? [] : [guide]),
+            current: async () => active,
+          },
+        },
+        { ...task, question: '我能申请使用这场的照片吗？' },
+        [upstream(1)],
+        { signal },
+      );
+      expect(result.answer).toContain('未能确认');
+      expect(result).toMatchObject({ data: { coverage: [{ sourceIds: [] }] } });
+      if (active && row === 1) {
+        expect(result.answer).toContain(guide.text);
+        expect(result).toMatchObject({ outcome: 'partial', sources: [{ id: 'photography' }] });
+      } else {
+        expect(result.answer).not.toContain(guide.text);
+        expect(result.sources).toEqual([]);
+      }
+    }
+  });
+
+  it('does not publish a broader default when the specific rule completely resolves the request', async () => {
+    const result = await executePolicy(
+      {
+        model: {
+          async generate(_name, schema) {
+            return schema.parse({ specific: [1], incomplete: [], general: [1] });
+          },
+        },
+        retriever: {
+          retrieve: async (_q, _s, target) =>
+            target
+              ? [chunk('local', '本场不提供包装。', target)]
+              : [{ ...chunk('general', '一般可申请包装。'), scope: { kind: 'general' } }],
+        },
+      },
+      { ...task, question: '本场提供包装吗？' },
+      [upstream(1)],
+      { signal },
+    );
+    expect(result).toMatchObject({ outcome: 'answered', sources: [{ id: 'local' }] });
+    expect(result.answer).not.toMatch(/一般|通用/u);
+  });
+
+  it('uses verified deposit instructions for the selected session when available', async () => {
+    const result = await executePolicy(
+      {
+        model,
+        retriever: {
+          retrieve: async () => [
+            chunk('other', '保证金仅接受现金。', scope(1)),
+            chunk('method', '本专场竞买保证金可通过银行转账缴纳。', scope(0)),
+          ],
+        },
+      },
+      { ...task, question: '这个拍场保证金如何缴纳？' },
+      [upstream(1)],
+      { signal },
+    );
+    expect(result).toMatchObject({ outcome: 'answered', sources: [{ id: 'method' }] });
+    expect(result.answer).toContain('银行转账');
+    expect(result.answer).not.toMatch(/现金|无法确认/u);
+  });
+
   it('keeps verified pickup materials without asking for optional layout near the deadline', async () => {
     const generate = vi.fn(async () => {
       throw new Error('No time for optional layout');
@@ -129,7 +274,7 @@ describe('bounded policy graph', () => {
         ...(question.includes('缴纳标准') ? [chunk('right', '竞买保证金为500元。', target)] : []),
       ];
     });
-    const reserve = vi.fn(async () => true);
+    const reserve = vi.fn<(kind: string) => Promise<boolean>>().mockResolvedValue(true);
     const result = await run(
       { retrieve },
       { signal, runtime: { reserve, owner: { kind: 'chat', runId: 'r', taskId: 'policy' } } },
@@ -137,13 +282,14 @@ describe('bounded policy graph', () => {
     expect(result).toMatchObject({ outcome: 'answered', sources: [{ id: 'right' }] });
     expect(result.answer).toContain('500元');
     expect(result.answer).not.toContain('9999');
-    expect(retrieve.mock.calls.map((c) => c[2])).toEqual([scope(0), scope(0)]);
+    expect(retrieve.mock.calls.map((c) => c[2])).toEqual([scope(0), scope(0), undefined]);
     const questions = retrieve.mock.calls.map((c) => c[0]);
     expect(questions[1]).toContain(questions[0]);
-    expect(new Set(questions).size).toBe(2);
-    expect(reserve).toHaveBeenCalledTimes(2);
+    expect(questions[2]).toBe(task.question);
+    expect(new Set(questions).size).toBe(3);
+    expect(reserve.mock.calls.filter((c) => c[0] === 'tool')).toHaveLength(3);
   });
-  it('protects the first pass for every session and gives each unresolved session one expansion first', async () => {
+  it('prioritizes every session and shares one general guide read within the tool budget', async () => {
     const retrieve = vi.fn<KnowledgeRetriever['retrieve']>(async () => []);
     expect(await run({ retrieve }, { signal }, 3)).toMatchObject({
       outcome: 'insufficient_evidence',
@@ -153,11 +299,11 @@ describe('bounded policy graph', () => {
       scope(1),
       scope(2),
       scope(0),
-      scope(1),
+      undefined,
     ]);
     retrieve.mockClear();
     await run({ retrieve });
-    expect(new Set(retrieve.mock.calls.map((c) => c[0])).size).toBe(3);
+    expect(new Set(retrieve.mock.calls.map((c) => c[0])).size).toBe(4);
     retrieve.mockClear();
     await run({ retrieve }, { signal, responseDeadlineAt: Date.now() + 2500 });
     expect(retrieve).toHaveBeenCalledTimes(1);

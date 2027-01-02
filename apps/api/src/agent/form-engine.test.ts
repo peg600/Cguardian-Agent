@@ -78,6 +78,10 @@ function fixture() {
       if (patch.contact === 'invalid')
         throw new ConversationError(422, 'FORM_INVALID_CONTACT', 'invalid');
       draft.fields = { ...draft.fields, ...patch };
+      draft.auctionSessionTitle =
+        draft.fields.auctionSessionId === fields.auctionSessionId
+          ? '墨韵清赏——中国书画演示专场'
+          : null;
       draft.version++;
       draft.confirmedVersion = null;
       refresh();
@@ -273,11 +277,14 @@ describe('agent-v2 form interrupts with real LangGraph MemorySaver', () => {
       await f.execute(f.update(first, { auctionSessionId: fields.auctionSessionId })),
     );
     expect(topic.waiting.prompt).toContain('您想咨询什么问题');
+    expect(topic.waiting.prompt).toContain('已记录：专场「墨韵清赏——中国书画演示专场」。');
+    expect(topic.waiting.prompt).not.toContain(fields.auctionSessionId);
     expect(topic.waiting.prompt).not.toMatch(/称呼|邮箱|同意联系|确认提交/u);
     const contact = waiting(
       await f.execute(f.update(topic, { name: '王女士', question: '委托竞拍' })),
     );
     expect(contact.waiting.prompt).toContain('guest@example.com');
+    expect(contact.waiting.prompt).not.toMatch(/王女士|委托竞拍/u);
     expect(contact.waiting.prompt).not.toMatch(/怎么称呼|同意联系|确认提交/u);
     const review = waiting(await f.execute(f.update(contact, { contact: 'guest@example.com' })));
     expect(review.waiting.prompt).toContain('先同意联系');

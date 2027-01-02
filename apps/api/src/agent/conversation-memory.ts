@@ -34,6 +34,15 @@ export const memorySchema = z.strictObject({
 export type ConversationMemory = z.infer<typeof memorySchema>;
 export type LastResult = z.infer<typeof selection>;
 
+// Per-question snapshot only. Never inherit it via a prior turn's memory.
+export const consultationSessionSchema = z.strictObject({
+  sessionId: auctionIdSchema,
+  eventId: auctionIdSchema,
+  title: z.string().trim().min(1).max(300),
+  eventTitle: z.string().trim().min(1).max(300),
+});
+export type ConsultationSession = z.infer<typeof consultationSessionSchema>;
+
 export function canRecall(result: LastResult, now: Date) {
   return (
     result.expiresAt > +now &&
@@ -62,10 +71,16 @@ export const historySnapshotSchema = z.union([
       version: z.literal(2),
       history: boundedHistory(2 * recentTurns),
       memory: memorySchema,
+      consultationSession: consultationSessionSchema.optional(),
       compactedLists: z
         .int()
         .nonnegative()
         .max(2 * recentTurns),
     })
-    .transform(({ history, memory, compactedLists }) => ({ history, memory, compactedLists })),
+    .transform(({ history, memory, compactedLists, consultationSession }) => ({
+      history,
+      memory,
+      compactedLists,
+      ...(consultationSession && { consultationSession }),
+    })),
 ]);

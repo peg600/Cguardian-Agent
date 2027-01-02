@@ -1,4 +1,5 @@
 import type { FormTask } from './planner.js';
+import type { ConsultationSession } from './conversation-memory.js';
 
 export type Continuation = {
   args: FormTask['arguments'];
@@ -58,6 +59,43 @@ export function continuationPlan(
 ): FormTask[] | undefined {
   const req = continuationRequest(input);
   if (!req) return;
+  return referencePlan(input, req, reference, maximum);
+}
+
+export const consultationReference =
+  /(?:这(?:一|个)?|本|该|(?:我)?(?:刚才)?选(?:择|中)?的(?:这(?:一|个)?)?)(?:专场|拍场|场)/u;
+
+// Only resolve a single, explicit reference to the current selection here.
+// Named sales, comparisons, ordinals and compound requests keep their own plan.
+function consultationRequest(input: string) {
+  const q = input.replace(/\s+/gu, '').replace(/^(?:请问|麻烦问一下|请帮我查一下)/u, '');
+  if (q.search(consultationReference) !== 0) return;
+  const normalized = q.replace(consultationReference, '这场');
+  const request = continuationRequest(normalized);
+  return request?.kind === 'session' ? request : undefined;
+}
+
+export function consultationPlan(input: string, selected: ConsultationSession, maximum: number) {
+  const request = consultationRequest(input);
+  if (!request) return;
+  return referencePlan(
+    input,
+    request,
+    {
+      eventId: selected.eventId,
+      sessionId: selected.sessionId,
+      args: { ...empty, intent: 'session_detail', q: selected.title.slice(0, 100) },
+    },
+    maximum,
+  );
+}
+
+function referencePlan(
+  input: string,
+  req: Reference,
+  reference: Continuation | undefined,
+  maximum: number,
+): FormTask[] {
   const ask: FormTask = {
     taskId: 'clarify',
     type: 'clarify',

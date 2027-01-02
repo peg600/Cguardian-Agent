@@ -77,6 +77,15 @@ function fixture() {
     else if (sql.includes('JOIN app.conversations c ON c.id = r.conversation_id'))
       rows = (lease && !waitingPersisted) || !sql.includes('lease_token') ? [run] : [];
     else if (sql.startsWith('SELECT next_sequence')) rows = [{ sequence: 4 }];
+    else if (sql.startsWith('SELECT a.id AS "sessionId"') && pendingWaiting && values[0] === id)
+      rows = [
+        {
+          sessionId: fields.auctionSessionId,
+          eventId: 'demo-event',
+          title: '墨韵清赏',
+          eventTitle: '秋拍',
+        },
+      ];
     else if (sql.includes('FROM app.form_drafts WHERE run_id')) rows = draft ? [draft] : [];
     else if (sql.includes('FROM app.consultations WHERE draft_id')) rows = receipt ? [receipt] : [];
     else if (sql.startsWith('SELECT c.id FROM app.consultations')) rows = receipt ? [{ id }] : [];
@@ -481,6 +490,12 @@ describe('mixed chat form-to-question handoff', () => {
     expect(calls[followUp]?.[0]).toContain('ON CONFLICT (user_message_id) DO NOTHING');
     expect(JSON.parse(String(calls[followUp]?.[1]?.[4]))).toEqual({
       version: 2,
+      consultationSession: {
+        sessionId: fields.auctionSessionId,
+        eventId: 'demo-event',
+        title: '墨韵清赏',
+        eventTitle: '秋拍',
+      },
       memory: { preferences: {} },
       compactedLists: 0,
       history: [

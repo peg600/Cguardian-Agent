@@ -282,6 +282,8 @@ for (const stage of ['review', 'ready'] as const) {
     await expect(dialog.getByRole('heading', { name: '请核对预约信息' })).toBeVisible();
     await expect(dialog).toContainText('访客甲');
     await expect(dialog).toContainText('核对竞买保证金');
+    await expect(dialog).toContainText('墨韵清赏——中国书画演示专场');
+    await expect(dialog).not.toContainText('demo-session-autumn-ink');
     await expect(dialog).toContainText('g***@example.com');
     const submit = dialog.getByRole('button', { name: '确认提交' });
     if (stage === 'review') {

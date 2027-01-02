@@ -17,7 +17,7 @@ import {
   TaskPlanDispatched,
   type TaskDependencyResult,
 } from './ports.js';
-import { continuationPlan, continuationRequest } from './continuation.js';
+import { consultationPlan, continuationPlan, continuationRequest } from './continuation.js';
 import { planResearch } from './research-plan.js';
 import { customerResponse } from './customer-response.js';
 import { composeAnswer } from './answer-composer.js';
@@ -67,6 +67,14 @@ const labels: Record<string, string> = {
   question: '咨询内容',
   consent: '联系同意',
 };
+function recorded(draft: FormDraft, patch: ConsultationPatch) {
+  const items = Object.keys(patch).map((key) =>
+    key === 'auctionSessionId' && draft.fields.auctionSessionId && draft.auctionSessionTitle
+      ? `专场「${draft.auctionSessionTitle}」`
+      : labels[key],
+  );
+  return items.length ? `已记录：${items.join('、')}。` : '没能识别出需要补充的内容。';
+}
 function prompt(draft: FormDraft, hint: string) {
   const questions = {
     auctionSessionId: '您想咨询哪个专场？直接告诉我名称，或从目录中选择。',
@@ -123,6 +131,10 @@ export async function executeAgentGraph(
     throw new AgentError('INVALID_PLAN', '预约任务需要独立检查点和预约执行权限。');
   const plan = (order: PlanOrder, source: RunInput) => {
     const maximum = deps.maxTasks ?? 5;
+    if (mode === 'read_only' && source.consultationSession) {
+      const selected = consultationPlan(source.input, source.consultationSession, maximum);
+      if (selected) return Promise.resolve(selected);
+    }
     const planner = onlineRuntime(
       'supervisor',
       options,
@@ -313,7 +325,12 @@ export async function executeAgentGraph(
       }
       const draft = await runtime().ensure(fields);
       checkAbort(signal);
-      return { draft, hint: '' };
+      return {
+        draft,
+        hint: draft.fields.auctionSessionId
+          ? recorded(draft, { auctionSessionId: draft.fields.auctionSessionId })
+          : '',
+      };
     })
     .addNode('form_wait', (state) => {
       checkAbort(signal);
@@ -396,13 +413,7 @@ export async function executeAgentGraph(
         return {
           draft,
           activeResume: null,
-          hint:
-            state.hint ||
-            (Object.keys(state.patch).length
-              ? `已记录：${Object.keys(state.patch)
-                  .map((key) => labels[key])
-                  .join('、')}。`
-              : '没能识别出需要补充的内容。'),
+          hint: state.hint || recorded(draft, state.patch),
         };
       } catch (error) {
         checkAbort(signal);

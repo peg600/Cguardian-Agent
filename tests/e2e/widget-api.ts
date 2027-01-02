@@ -166,6 +166,7 @@ export class WidgetApi {
     if (stage !== 'collecting') {
       this.draft.fields.contact = 'guest@example.com';
       this.draft.fields.auctionSessionId = 'demo-session-autumn-ink';
+      this.draft.auctionSessionTitle = '墨韵清赏——中国书画演示专场';
       this.draft.missing = ['consent'];
       if (stage === 'ready') {
         this.draft.fields.consent = true;

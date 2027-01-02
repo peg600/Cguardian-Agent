@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { RuntimeError } from '@auction/agent-runtime';
 import { recordOperation } from '../adapters/tracing.js';
-import type { FormTask } from './planner.js';
+import { taskSchema, type FormTask } from './planner.js';
 import type { RuntimeOptions, TaskDependencyResult } from './ports.js';
 import { AgentError, checkAbort } from './errors.js';
 import { onlineRuntime, runtimeFailure } from './online-runtime.js';
@@ -9,18 +9,17 @@ import {
   domainAnswerSchema,
   eventOutcome,
   policyOutcome,
-  projectSessionScopes,
   sessionOutcome,
   type DomainAnswer,
-  type SessionRef,
 } from './protocol.js';
 import {
   guidePageSize,
+  policyFact,
   researchTools,
   type Candidate,
   type ResearchServices,
 } from './research-tools.js';
-import type { LotSummary } from './lot-schemas.js';
+import { executePolicy } from './policy-graph.js';
 import type { Goal, Observations } from './research-contract.js';
 import { redactContacts } from '../tools/contact-text.js';
 
@@ -37,21 +36,14 @@ const instructions = [
   '严格保留限定条件、排除项、身份与渠道。查询未结束的场次应排除已结束项，询问能否赶上已指明的场次则保留它核对。按时间比较请保留相关起止时间。通用说明不能证明特定承诺。只保留支持回答所需的资料，拒绝无关内容。',
 ].join('\n');
 
-function followUp(goal: Goal, scoped: boolean) {
+function followUp(goal: Goal) {
   if (goal.tool === 'lots') return '查阅指定作品的图录原文，按引用的版本读取';
   if (goal.tool === 'sessions') return '查询所选专场所属拍卖会的预展、地址和日程';
-  if (goal.tool === 'guides' && !scoped) return '扩大到同一适用范围的已审核办事指南';
+  if (goal.tool === 'guides') return '扩大到同一适用范围的已审核办事指南';
   return null;
 }
 
-function result(
-  task: FormTask,
-  rows: Candidate[],
-  study: Observations,
-  scopes: SessionRef[],
-  truncated: boolean,
-  lots: LotSummary[],
-): DomainAnswer {
+function result(task: FormTask, rows: Candidate[], study: Observations): DomainAnswer {
   const goal = task.research!;
   const sources = rows.flatMap((r) => (r.source ? [r.source] : []));
   const facts = rows.map((r) => r.fact);
@@ -103,32 +95,7 @@ function result(
     return domainAnswerSchema.parse({ ...base, data, outcome: eventOutcome(data) });
   }
   if (goal.tool === 'guides') {
-    const coverage = scopes.map((scope) => {
-      const group = rows.filter((r) => r.session?.sessionId === scope.sessionId);
-      const lotIds = lots.filter((l) => l.sessionId === scope.sessionId).map((l) => l.lotId);
-      const lotSources = lotIds.map((lotId) => ({
-        lotId,
-        sourceIds: group
-          .filter((r) => !r.lotScope || r.lotScope === lotId)
-          .map((r) => r.source!.id),
-      }));
-      const missingLotIds = lotSources.filter((l) => !l.sourceIds.length).map((l) => l.lotId);
-      return {
-        scope,
-        sourceIds: group.map((r) => r.source!.id),
-        ...(lotIds.length && { lotIds, lotSources }),
-        ...(missingLotIds.length && { missingLotIds }),
-      };
-    });
-    const data = {
-      kind: 'policy' as const,
-      coverage,
-      ...(goal.scopeFrom && !scopes.length
-        ? { selection: 'no_match' as const }
-        : truncated
-          ? { selection: 'truncated' as const }
-          : {}),
-    };
+    const data = { kind: 'policy' as const, coverage: [] };
     return domainAnswerSchema.parse({
       ...base,
       data,
@@ -177,15 +144,53 @@ export async function research(
         rounds: 0,
       },
     };
-  const scope = projectSessionScopes(task.bindings ?? [], (id) => {
-    const row = dependencies.find((r) => r.taskId === id);
-    if (!row) return;
-    const { question, ...data } = row;
-    return question && data;
-  });
-  if (Boolean(task.bindings?.length) !== Boolean(goal.scopeFrom) || scope.ambiguous)
+  if (
+    Boolean(task.bindings?.length) !== Boolean(goal.scopeFrom) ||
+    (goal.scopeFrom && goal.tool !== 'guides')
+  )
     throw new AgentError('INVALID_PLAN', '资料的适用范围不明确。');
-  const tools = researchTools(deps, goal, options, scope.sessions, scope.lots);
+  // A scoped guide has the same authorization, evidence and citation rules as
+  // a contextual follow-up. Keep the verified answer intact during composition.
+  if (goal.scopeFrom) {
+    const verified = domainAnswerSchema.parse(
+      await executePolicy(deps, taskSchema.parse(task), dependencies, options).catch(
+        runtimeFailure,
+      ),
+    );
+    const { data, sources } = verified;
+    // Keep lot exceptions, conflicts and oversized answers verbatim. The writer
+    // can summarize other scoped results without losing the origin of a fact.
+    if (
+      data.kind !== 'policy' ||
+      data.selection ||
+      data.conflict ||
+      sources.length > 10 ||
+      data.coverage.some((c) => c.lotIds)
+    )
+      return verified;
+    const facts = sources.map((source) => {
+      const target = data.coverage.find((c) => c.sourceIds.includes(source.id));
+      return policyFact(source, target?.scope.title).fact;
+    });
+    return domainAnswerSchema.parse({
+      ...verified,
+      study: {
+        objective: goal.objective,
+        needs: goal.needs,
+        facts,
+        rounds: 1,
+        gaps: data.coverage
+          .filter((c) => c.incomplete || !c.sourceIds.length)
+          .map((c) => c.scope.title),
+        stop: !sources.length
+          ? 'unavailable'
+          : verified.outcome === 'answered'
+            ? 'sufficient'
+            : 'partial',
+      },
+    });
+  }
+  const tools = researchTools(deps, goal, options);
   const runtime = onlineRuntime(
     goal.tool === 'guides' ? 'policy' : 'auction',
     options,
@@ -208,8 +213,8 @@ export async function research(
   let expanded = false;
   const remaining = () => (options.responseDeadlineAt ?? started + 45000) - Date.now();
   try {
-    if (!goal.scopeFrom || scope.sessions.length) rows = await tools.search();
-    let extra = followUp(goal, !!goal.scopeFrom);
+    rows = await tools.search();
+    let extra = followUp(goal);
     // Materialize bounded joins before asking the model to select evidence.
     // Large catalogues retain the two-step selection and versioned detail read.
     if (remaining() > 11500 && rows.length) {
@@ -313,5 +318,5 @@ export async function research(
       [study.stop]: true,
     },
   });
-  return result(task, selected, study, scope.sessions, scope.truncated, scope.lots);
+  return result(task, selected, study);
 }

@@ -95,7 +95,7 @@ const collecting = computed(
 )
 const sessionName = computed(() => {
   const id = props.draft.fields.auctionSessionId
-  return sessions.value.find(session => session.id === id)?.title ?? id
+  return props.draft.auctionSessionTitle ?? sessions.value.find(session => session.id === id)?.title ?? '已保存的专场'
 })
 const maskedContact = computed(() => {
   const contact = props.draft.fields.contact
@@ -151,7 +151,7 @@ function chooseAuction(event: Event) {
             "
             :value="draft.fields.auctionSessionId"
             disabled>
-            已保存的专场
+            {{ sessionName }}
           </option>
           <option v-for="session in sessions" :key="session.id" :value="session.id">
             {{ session.title }} · {{ session.city }} · {{ formatDate(session.startsAt) }} ·

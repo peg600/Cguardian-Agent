@@ -164,6 +164,24 @@ describe('routing a chat message while a consultation is waiting', () => {
     const { route } = setup({ intent: 'ask', fields: emptyFields, question });
     await expect(route(question, draft, signal)).resolves.toEqual({ kind: 'ask', question });
   });
+  it('records the topic once and treats the follow-up about the selected sale as read-only', async () => {
+    const topic = '保证金怎么缴';
+    const { route, generate } = setup({
+      intent: 'update',
+      fields: { question: topic },
+      question: null,
+    });
+    await expect(
+      route(topic, { ...draft, missing: ['question', ...draft.missing] }, signal),
+    ).resolves.toMatchObject({ kind: 'resume', fields: { question: topic } });
+    const followUp = '这个拍场保证金如何缴纳';
+    generate.mockResolvedValueOnce({ intent: 'ask', fields: {}, question: followUp });
+    await expect(route(followUp, draft, signal)).resolves.toEqual({
+      kind: 'ask',
+      question: followUp,
+    });
+    expect(generate).toHaveBeenCalledTimes(2);
+  });
 
   it('routes a field-only reply without creating a follow-up question', async () => {
     const { route } = setup({

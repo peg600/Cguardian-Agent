@@ -27,6 +27,12 @@ import {
   relevantPolicyChunk,
 } from '../tools/knowledge.js';
 import { recordOperation } from '../adapters/tracing.js';
+import {
+  appendGeneralGuides,
+  readGeneralGuides,
+  selectScopedEvidence,
+  type ScopedEvidence,
+} from './scoped-evidence.js';
 import { onlineRuntime, perTaskToolLimit } from './online-runtime.js';
 import {
   domainAnswerSchema,
@@ -37,7 +43,7 @@ import {
   type SessionRef,
 } from './protocol.js';
 
-type ReadServices = Pick<EngineDependencies, 'model' | 'retriever' | 'reranker'>;
+type ReadServices = Pick<EngineDependencies, 'model' | 'retriever' | 'reranker' | 'guides'>;
 
 function project(task: AgentTask, dependencies: TaskDependencyResult[]) {
   const selection = projectSessionScopes(task.bindings ?? [], (id) => {
@@ -165,6 +171,7 @@ function assemble(
   lots: LotSummary[],
   sourceIdsByLot: Map<string, string[]>,
   channels?: Map<string, 'online' | 'phone'>,
+  incomplete?: Set<number>,
 ): AgentAnswer {
   const parts: string[] = [];
   const sources = new Map<string, AgentAnswer['sources'][number]>();
@@ -189,7 +196,11 @@ function assemble(
           ...(missingLotIds.length && { missingLotIds }),
         }
       : {};
-    const part = `【${session.title}${lotLabel}】${answer.sources.length ? answer.answer : '有效资料未能确认该专场适用的规定。'}`;
+    const partial = incomplete?.has(index + 1) && answer.sources.length > 0;
+    const detail = answer.sources.length ? answer.answer : '现有资料未能确认该场的相关专门规定。';
+    const part =
+      `【${session.title}${lotLabel}】${detail}` +
+      (partial ? '\n其余细节暂未查到该场的专门规定。' : '');
     if (parts.join('\n\n').length + part.length > 19800) {
       if (!parts.length) {
         parts.push(`【${session.title}】条款过长，请缩小问题范围后再核对。`);
@@ -205,6 +216,7 @@ function assemble(
     }
     policy.coverage.push({
       scope: session,
+      ...(partial && { incomplete: true as const }),
       ...lotScope,
       sourceIds: answer.sources.map((s) => s.id),
     });
@@ -232,7 +244,12 @@ export async function executePolicy(
   const sessionLots = (id?: string) => lots.filter((lot) => lot.sessionId === id);
   const eligibility = task.visibility === 'internal' && isEligibilityQuestion(task.question);
   const remote = eligibility && task.question === eligibilityQuestion('remote');
-  const audience = policyAudience(task.question);
+  const { role, channel } = task.research?.filters ?? {};
+  const audience = {
+    ...policyAudience(task.question),
+    ...(role && { role }),
+    ...(channel && { channel }),
+  };
   const restrictions = (scope?: PolicyScope) => {
     const lotIds = sessionLots(scope?.sessionId).map((l) => l.lotId);
     return {
@@ -361,9 +378,11 @@ export async function executePolicy(
   const search = (question: string, scope?: PolicyScope) =>
     runtime.call(searchTool.name, { question, ...(scope && { scope }) });
   const remaining = () => (responseDeadlineAt ?? Infinity) - Date.now();
+  const consultGuides = scoped && !eligibility && selected.length > 0 && task.schemaVersion === 2;
   const canExpand = (state: typeof PolicyState.State) =>
     task.schemaVersion === 2 &&
-    state.supplements < Math.min(maxSupplements, perTaskToolLimit - targets.length) &&
+    state.supplements <
+      Math.min(maxSupplements, perTaskToolLimit - targets.length - Number(consultGuides)) &&
     remaining() > finalAnswerReserveMs;
   const nextExpansion = (state: typeof PolicyState.State) =>
     canExpand(state) ? supplementPlan(task.question, state.evidence, deps.retriever) : undefined;
@@ -523,6 +542,51 @@ export async function executePolicy(
           ),
         };
       }
+      let choice: ScopedEvidence | undefined;
+      if (
+        consultGuides &&
+        targets.length + state.supplements < perTaskToolLimit &&
+        remaining() > finalAnswerReserveMs
+      ) {
+        try {
+          const guides = await readGeneralGuides(
+            deps.retriever,
+            deps.guides,
+            task.question,
+            audience,
+            options,
+          );
+          const candidates = state.evidence.map((item, index) => ({
+            title: selected[index]!.title,
+            lotLabels: new Map(
+              sessionLots(item.scope?.sessionId).map((l) => [
+                l.lotId,
+                '图录号 ' + l.itemCode + '《' + l.title + '》',
+              ]),
+            ),
+            chunks: usable(item).filter((c) => c.text.length <= 2000),
+          }));
+          choice = await selectScopedEvidence(
+            model,
+            task.question,
+            task.research?.needs ?? [task.question],
+            candidates,
+            guides.filter((guide) => !needsContext.test(guide.excerpt)),
+            options,
+          );
+          if (
+            choice?.general.length &&
+            deps.retriever.current &&
+            !(await deps.retriever.current(choice.general, signal, undefined, audience))
+          )
+            choice.general = [];
+        } catch (error) {
+          checkAbort(signal);
+          if (error instanceof AgentError && error.code === 'TOOL_BUDGET') throw error;
+          // An unavailable optional index or selector cannot invalidate verified local facts.
+          choice = undefined;
+        }
+      }
       for (const evidence of state.evidence) {
         checkAbort(signal);
         const { scope } = evidence;
@@ -551,30 +615,46 @@ export async function executePolicy(
             : chunks;
           // Preserve all applicable clauses for the supervisor. Quoting only
           // passages selected by a layout model could hide a contrary clause.
-          let answer: AgentAnswer = eligibility
+          const picked = choice && passages.filter((c) => choice.specific.has(c.id));
+          const quoted =
+            picked?.length &&
+            conflictingPolicy(
+              task.question,
+              passages.map((c) => c.text),
+            )
+              ? passages
+              : picked;
+          let answer: AgentAnswer = quoted
             ? {
-                answer: '已核对适用条款。',
-                sources: passages.map((c) => answerSourceSchema.parse({ ...c, excerpt: c.text })),
+                answer: quoted
+                  .map((c) => (c.url || c.originalText ? c.text : '《' + c.title + '》' + c.text))
+                  .join('\n'),
+                sources: quoted.map((c) => answerSourceSchema.parse({ ...c, excerpt: c.text })),
               }
-            : task.schemaVersion && policyGap(task.question, passages).length
-              ? missing
-              : await answerKnowledge(
-                  task.question,
-                  scope
-                    ? [scope]
-                    : dependencies
-                        .filter((d) => !('data' in d && d.data.kind === 'event_list'))
-                        .map(({ taskId, question, answer }) => ({ taskId, question, answer })),
-                  model,
-                  { retrieve: async () => passages },
-                  signal,
-                  {
-                    runtimeOptions: options,
-                    reranker: deps.reranker,
-                    deadlineAt: responseDeadlineAt,
-                    scoped: !!scope,
-                  },
-                );
+            : eligibility
+              ? {
+                  answer: '已核对适用条款。',
+                  sources: passages.map((c) => answerSourceSchema.parse({ ...c, excerpt: c.text })),
+                }
+              : task.schemaVersion && policyGap(task.question, passages).length
+                ? missing
+                : await answerKnowledge(
+                    task.question,
+                    scope
+                      ? [scope]
+                      : dependencies
+                          .filter((d) => !('data' in d && d.data.kind === 'event_list'))
+                          .map(({ taskId, question, answer }) => ({ taskId, question, answer })),
+                    model,
+                    { retrieve: async () => passages },
+                    signal,
+                    {
+                      runtimeOptions: options,
+                      reranker: deps.reranker,
+                      deadlineAt: responseDeadlineAt,
+                      scoped: !!scope,
+                    },
+                  );
           checkAbort(signal);
           if (
             answer.sources.length &&
@@ -612,7 +692,20 @@ export async function executePolicy(
         answers.push(grouped ? { answer: parts.join('\n'), sources: [...sources.values()] } : only);
       }
       const result = scoped
-        ? assemble(answers, selected, truncated, policy, lots, sourceIdsByLot)
+        ? appendGeneralGuides(
+            assemble(
+              answers,
+              selected,
+              truncated,
+              policy,
+              lots,
+              sourceIdsByLot,
+              undefined,
+              choice?.incomplete,
+            ),
+            policy,
+            choice?.general ?? [],
+          )
         : answers[0]!;
       if (!result.sources.length || result.answer.length > 20000) delete policy.conflict;
       return {

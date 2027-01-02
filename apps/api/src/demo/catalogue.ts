@@ -11,7 +11,8 @@ import {
   type AuctionSession,
 } from '@auction/contracts';
 import type { LotSearch } from '../adapters/lot-search.js';
-import type { KnowledgeRetriever } from '../adapters/ragflow.js';
+import { appliesTo, type KnowledgeRetriever } from '../adapters/ragflow.js';
+import { guideSamples } from './guides.js';
 import { createDemoCatalogue } from '../db/seeds/catalog.js';
 import { sampleAutumnCatalogue } from '../db/seeds/sample.js';
 import { fixtureAuctions } from './memory.js';
@@ -160,44 +161,66 @@ export function localCatalogue() {
 }
 
 export const sessionNames = localCatalogue().sessions.map(({ title }) => title.split(/[—·]/u)[0]!);
+// Offline similarity stand-in for the cloud index, with no subject vocabulary.
+export function overlap(question: string, text: string) {
+  const grams = [...question.matchAll(/(?=(\p{L}{2}))/gu)].map((m) => m[1]!);
+  return [...new Set(grams)].filter((g) => text.includes(g)).length;
+}
 const snapshot = resource('knowledge/reference.json');
 if (createHash('sha256').update(JSON.stringify(snapshot)).digest('hex') !== referenceDigest)
   throw Error('Unexpected local guide snapshot');
 const guide = z
-  .object({ documents: z.array(z.object({ title: z.string(), chunks: z.array(z.string()) })) })
+  .object({
+    documents: z.array(
+      z.object({
+        title: z.string(),
+        chunks: z.array(z.string()),
+        questions: z.array(z.string()).optional(),
+      }),
+    ),
+  })
   .parse(snapshot).documents;
+export function guideAliases(title: string) {
+  return [title, ...(guide.find((doc) => doc.title === title)?.questions ?? [])].join(' ');
+}
+export function guideTitleScore(text: string) {
+  return Math.max(0, ...guide.map((doc) => overlap(text, doc.title)));
+}
+export function hasGuideMatch(text: string) {
+  return (
+    guideTitleScore(text) >= 2 ||
+    guide.some((doc) => doc.chunks.some((chunk) => overlap(text, chunk) >= 2))
+  );
+}
 export function localRetriever(trace: string[]): KnowledgeRetriever {
   return {
-    async retrieve(query, _signal, scope) {
+    async retrieve(query, signal, scope, audience) {
       trace.push(scope ? '核对专场条款' : '查询通用规则');
-      const index = scope
-        ? scope.sessionId === 'demo-session-autumn-ink' &&
-          scope.eventId === 'demo-event-autumn-2026' &&
-          /保证金/.test(query) &&
-          !/退|多久|几天|何时|什么时候/.test(query)
-          ? 2
-          : -1
-        : /代领|代取|委托.{0,8}提货/.test(query) && !/哪儿|哪里|地点|地址|几点/.test(query)
-          ? 0
-          : /什么是预展|什么是拍卖预展|预展是什么/.test(query)
-            ? 1
-            : -1;
-      const doc = guide[index];
-      if (!doc) return [];
-      const text = doc.chunks[index === 0 ? 1 : 0]!;
-      return [
-        {
-          title: doc.title,
-          id: 'guide-' + index,
-          documentId: 'guide-' + index,
-          version: '样本 v1',
-          url: null,
-          excerpt: text,
-          text,
-          score: 1,
-          scope: scope ?? { kind: 'general' },
-        },
-      ];
+      const samples = await guideSamples(new Date());
+      signal.throwIfAborted();
+      return samples
+        .flatMap(({ id, payload }) => {
+          if (!appliesTo(payload.scope, scope, audience)) return [];
+          const { title, text, documentId, version, url, originalText } = payload;
+          const score = overlap(query, text);
+          if (!score) return [];
+          return [
+            {
+              id,
+              documentId,
+              title,
+              version,
+              url,
+              text,
+              excerpt: text,
+              score,
+              scope: payload.scope,
+              ...(originalText && { originalText }),
+            },
+          ];
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 10);
     },
   };
 }

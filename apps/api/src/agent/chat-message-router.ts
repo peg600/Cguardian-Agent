@@ -30,6 +30,7 @@ const routingPrompt =
   'update 是明确补充或修改本人的预约字段，ask 是可独立回答的问题，mixed 同时包含二者。' +
   '上轮按专场、咨询内容、称呼、联系方式的顺序，只问了 missing 中第一个未填项。可以一次填写多项，也能修改之前的值。' +
   '针对称呼的简短回答（如王女士）填 name。针对咨询内容的回答（如保证金缴纳、我想了解委托竞拍）填 fields.question。普通插问属于 ask。' +
+  '咨询内容已填时，围绕所选对象继续提问属于 ask，保留问题中的指代。没有明确修改意图时不覆盖已填字段。' +
   '用户明确选定的专场名称或简称（含直接回复的名称）原样填 auctionSessionName，由目录核验。多个候选、否定、询问、推荐都不算选定。auctionSessionId 只接受用户原样写出的 ax- 或 demo- 拍场 ID。' +
   '每个字段只复制用户本条消息明确提供的原文，不改写，不从其他人的话或例子推断，未提及或不确定的字段省略。' +
   'question 只原样复制独立问题的连续片段，不能包含姓名、联系方式、其他字段值或关于此表单的操作。' +
@@ -90,6 +91,7 @@ export function createChatMessageRouter(
     });
     if (draft.missing.includes('contact') && normalized(text) === 'guest@example.com')
       return resume({ contact: 'guest@example.com' });
+
     const startedAt = Date.now();
     let proposed: z.infer<typeof routeSchema>;
     try {

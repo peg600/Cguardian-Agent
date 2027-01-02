@@ -3,6 +3,7 @@ import { MemorySaver } from '@langchain/langgraph';
 import { z } from 'zod';
 import { visibleReferences, type AnswerSource } from '@auction/contracts';
 import { createCheckpointedEngine } from '../agent/engine.js';
+import { consultationReference } from '../agent/continuation.js';
 import { customerResponse } from '../agent/customer-response.js';
 import { compactCatalogue } from '../agent/catalogue-memory.js';
 import { recentTurns, type ConversationMemory } from '../agent/conversation-memory.js';
@@ -122,6 +123,10 @@ export class Conversation {
     let text = '';
     if ('text' in request) {
       text = redactContacts(request.text);
+      const selectedId = this.pending?.forms.current()?.fields.auctionSessionId;
+      const selected = selectedId
+        ? (await this.catalogue.auctions.sessionDetail(selectedId, new Date()))?.data
+        : undefined;
       const named = names.filter((k) => text.includes(k));
       const page = /^第\s*([1-9]\d{0,2})\s*页[。？]?$/u.exec(text);
       if (page && this.lastList) text = this.lastList + ' 第' + page[1] + '页';
@@ -149,7 +154,12 @@ export class Conversation {
         (text.includes('专场') && !/这个专场|该专场/.test(text))
       )
         this.scope = '';
-      if (!named.length && !text.includes('《') && /保证金|押金|佣金/.test(text)) {
+      if (
+        !(selected && consultationReference.test(text)) &&
+        !named.length &&
+        !text.includes('《') &&
+        /保证金|押金|佣金/.test(text)
+      ) {
         if (this.scope && /这场|该场|该专场|这个专场|^那?保证金/.test(text))
           text = this.scope + '专场，' + text;
         else {
@@ -174,13 +184,21 @@ export class Conversation {
         conversationId: this.id,
         input: text,
         history: this.history,
+        ...(selected && {
+          consultationSession: {
+            sessionId: selected.id,
+            eventId: selected.eventId,
+            title: selected.title,
+            eventTitle: selected.eventTitle,
+          },
+        }),
         memory: { ...this.memory, preferences: updatePreferences(this.memory.preferences, text) },
         graphVersion: 'agent-v2',
         executionMode: this.pending ? 'read_only' : 'standard',
       };
       active = {
         input: run,
-        forms: createMemoryForms(run.runId, this.id),
+        forms: createMemoryForms(run.runId, this.id, this.catalogue.sessions),
         checkpointer: new MemorySaver(),
         interruptId: '',
       };
@@ -267,7 +285,11 @@ export class Conversation {
           : '请仅使用示例资料，不会实际联系您。';
       const prefix = result.waiting.prompt.replace(/请补充：[^]*$/u, '').trim();
       return reply(
-        draft.status === 'ready' ? message : [prefix, message].filter(Boolean).join('\n\n'),
+        draft.status === 'ready'
+          ? [draft.auctionSessionTitle && `已记录：专场「${draft.auctionSessionTitle}」。`, message]
+              .filter(Boolean)
+              .join('\n')
+          : [prefix, message].filter(Boolean).join('\n\n'),
         result.waiting.sources,
       );
     }

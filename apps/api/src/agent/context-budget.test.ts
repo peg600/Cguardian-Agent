@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import type { StructuredModel } from '../adapters/deepseek.js';
 import { buildPlannerContext, contextLimits, plannerContext } from './context-budget.js';
 import { historySnapshotSchema, type ConversationMemory } from './conversation-memory.js';
 import { planTasks } from './planner.js';
+import { planResearch } from './research-plan.js';
 import type { RunInput } from './ports.js';
 
 const now = new Date('2026-12-27T08:00:00Z');
@@ -156,5 +158,78 @@ it('reads existing jobs and refuses oversized or unknown snapshot fields', () =>
   expect(
     historySnapshotSchema.safeParse({ ...snapshot, memory: { ...memory, contact: 'private' } })
       .success,
+  ).toBe(false);
+});
+
+it('passes only catalogue titles from the current consultation to both planners', async () => {
+  const selection = {
+    sessionId: 'demo-jade',
+    eventId: 'demo-autumn',
+    title: '玉色流光',
+    eventTitle: '秋季雅集',
+  };
+  const snapshot = {
+    version: 2,
+    history: [],
+    memory,
+    compactedLists: 0,
+    consultationSession: selection,
+  };
+  const run = {
+    runId: 'a',
+    conversationId: 'b',
+    input: '我选的专场能不能委托竞拍，需要什么材料？',
+    ...historySnapshotSchema.parse(snapshot),
+  };
+  const calls: { prompt: string; body: unknown }[] = [];
+  const model: StructuredModel = {
+    async generate(name, schema, prompt, body) {
+      calls.push({ prompt, body });
+      return schema.parse(
+        name === 'research_plan'
+          ? {
+              goals: [
+                { tool: 'sessions', objective: '定位玉色流光', needs: ['专场'], filters: {} },
+              ],
+            }
+          : {
+              tasks: [
+                {
+                  type: 'auction',
+                  taskId: 'a',
+                  dependsOn: [],
+                  question: '定位玉色流光',
+                  arguments: {
+                    q: '玉色流光',
+                    city: null,
+                    category: null,
+                    dateFrom: null,
+                    dateTo: null,
+                    status: null,
+                    recommend: false,
+                  },
+                },
+              ],
+            },
+      );
+    },
+  };
+  const signal = new AbortController().signal;
+  await planResearch(model, run, signal, 5, 'dependency');
+  await planTasks(model, run, signal, 5, now);
+  expect(calls).toHaveLength(2);
+  for (const { prompt, body } of calls) {
+    expect(prompt).toContain('consultationSession');
+    expect(body).toMatchObject({
+      history: [],
+      consultationSession: { title: selection.title, eventTitle: selection.eventTitle },
+    });
+    expect(JSON.stringify(body)).not.toContain('demo-');
+  }
+  expect(
+    historySnapshotSchema.safeParse({
+      ...snapshot,
+      consultationSession: { ...selection, name: '访客' },
+    }).success,
   ).toBe(false);
 });

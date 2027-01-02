@@ -191,6 +191,7 @@ export function createWorkflowWorker(
             input: run.input,
             history: run.history,
             ...(run.memory && { memory: run.memory }),
+            ...(run.consultationSession && { consultationSession: run.consultationSession }),
             ...(run.compactedLists !== undefined && { compactedLists: run.compactedLists }),
             ...(run.reference && { reference: run.reference }),
             graphVersion: 'agent-v2' as const,

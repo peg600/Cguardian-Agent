@@ -15,7 +15,7 @@ import {
 import type { StructuredModel } from '../adapters/deepseek.js';
 import type { RunInput } from './ports.js';
 import { asksForPreferredSessions } from './preferences.js';
-import { plannerContext } from './context-budget.js';
+import { consultationInstructions, plannerContext } from './context-budget.js';
 import { AgentError, checkAbort } from './errors.js';
 import { domainAnswerSchema, sessionBindingSchema, taskIdSchema } from './protocol.js';
 
@@ -175,7 +175,9 @@ export function conditionMet(task: FormTask, result: unknown) {
     parsed.success &&
     parsed.data.taskId === task.runWhen.task &&
     parsed.data.data.kind === 'policy' &&
-    parsed.data.outcome === 'insufficient_evidence' &&
+    (parsed.data.outcome === 'insufficient_evidence' ||
+      (!!parsed.data.data.generalSourceIds &&
+        parsed.data.data.coverage.every((c) => !c.sourceIds.length))) &&
     !parsed.data.data.selection
   );
 }
@@ -678,6 +680,7 @@ async function supervise<T extends FormTask>(
     '按远程参与资格推荐拍品，用一个 auction 任务检索候选，lot.mode=recommend。需要说明流程时另做独立的通用流程 knowledge，由主控核对候选适用性。不要将远程资格写成作品属性。' +
     '明确指定第几页填 arguments.page，不得丢失前文筛选条件。相似拍品以 similarityText 指定相似维度，以 excludeItemCodes 列出用户明确排除的图录号。artistName 只用于定位参考作品，用户明确限制相似结果的作者时另填 similarArtistName。' +
     'memory.preferences 仅供个性化推荐参考，当前问题明确的条件优先，临时条件只在本次有效。budgetMax 是人民币预算上限，目录无价格依据时不得宣称符合预算。memory.lastResult 为上次展示的目录名称，只用于理解指代。实时档期和规则重新查询，切换拍卖会后不要沿用原场次。历史和记忆不能授权预约或提交。' +
+    '查询具体对象的规则时保留完整办理需求与条件，用同一条绑定对象的 knowledge 任务核对专属与通用依据。' +
     auctionFilterInstructions;
   const context = await plannerContext(input, now);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -686,7 +689,7 @@ async function supervise<T extends FormTask>(
       const proposed = await model.generate(
         standard ? 'customer_plan_v2' : 'customer_plan',
         schema,
-        system,
+        context.consultationSession ? system + consultationInstructions : system,
         {
           maxTasks: maximum,
           currentDate: new Intl.DateTimeFormat('en-CA', {

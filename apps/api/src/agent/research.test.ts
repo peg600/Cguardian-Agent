@@ -85,6 +85,74 @@ function worker(...steps: unknown[]) {
 }
 
 describe('evidence feedback', () => {
+  it('shares scope resolution with contextual questions and keeps the two kinds of proof separate through delivery', async () => {
+    const { deps, guides } = worker({ specific: [1], incomplete: [1], general: [1] });
+    const [prior, bound] = compileResearch({ goals: [target, scoped] }, 2, 'dependency');
+    const session = {
+      sessionId: 'demo-sale',
+      eventId: 'demo-event',
+      title: '秋拍专场',
+      sourceUrl: null,
+    };
+    const parent = domainAnswerSchema.parse({
+      schemaVersion: 2,
+      taskId: prior!.taskId,
+      answer: '已定位',
+      sources: [],
+      outcome: 'answered',
+      data: { kind: 'session_list', mode: 'list', sessions: [session], total: 1 },
+    });
+    const local = { ...extra, text: extra.excerpt, score: 1 };
+    deps.retriever = { retrieve: async (_q, _s, scope) => [{ ...local, scope }] };
+    const result = domainAnswerSchema.parse(
+      await research(deps, bound!, [{ ...parent, question: prior!.question }], { signal }),
+    );
+    expect(guides).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), guide.filters);
+    expect(result).toMatchObject({
+      data: { coverage: [{ sourceIds: ['b'] }], generalSourceIds: ['a'] },
+      study: {
+        facts: [{ fields: { 适用: '秋拍专场' } }, { fields: { 适用: '通用指南' } }],
+        stop: 'partial',
+      },
+    });
+    const combined = {
+      paragraphs: [
+        {
+          text: '该场准备委托书，审核需 3 天。',
+          needs: [1, 2],
+          evidence: [1, 2],
+          uncertain: false,
+        },
+      ],
+    };
+    const valid = {
+      paragraphs: [
+        {
+          text: '本场审核需 3 天，未查到本场单列的材料清单。',
+          needs: [2],
+          evidence: [1],
+          uncertain: true,
+        },
+        { text: '请准备委托书。', needs: [1], evidence: [2], uncertain: false },
+      ],
+    };
+    const writer = scripted(combined, valid, { issues: [] });
+    const final = await writeResearch(
+      writer.model,
+      { question: guide.objective, results: [result] },
+      { signal },
+      result,
+    );
+    expect(writer.calls.map((c) => c.name)).toEqual([
+      'research_answer',
+      'research_answer',
+      'research_check',
+    ]);
+    expect(final.answer).toContain('通用指南');
+    expect(final.answer).toContain('本场审核需 3 天');
+    expect(final.sources.map((s) => s.id)).toEqual(['b', 'a']);
+  });
+
   it('inspects a larger candidate set once and cites only selected documents', async () => {
     const { deps, task, calls, guides } = worker(inspect, choose([2, 2, 1]));
     const answer = await research(deps, task, [], { signal });

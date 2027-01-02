@@ -7,6 +7,8 @@ import { canRecall, recentTurns, type ConversationMemory } from './conversation-
 import type { RunInput } from './ports.js';
 
 export const contextLimits = { history: 2000, memory: 500, total: 3000 } as const;
+export const consultationInstructions =
+  'consultationSession 是访客在当前预约草稿中选定的专场及所属拍卖会。遇到“这个拍场”“我选的专场”等指代时用它定位，无需再问名称；当前问题明确指定其他对象时以本轮为准。通用问题不限定专场。专场信息只用于消解指代，条款和日程须重新查询，不得据此操作预约。';
 type Turn = RunInput['history'][number];
 let encoder: Tiktoken | undefined;
 
@@ -103,13 +105,22 @@ function fitLatest(group: Turn[], fits: (turns: Turn[]) => boolean) {
 }
 
 export function buildPlannerContext(
-  input: Pick<RunInput, 'history' | 'memory' | 'compactedLists'>,
+  input: Pick<RunInput, 'history' | 'memory' | 'compactedLists' | 'consultationSession'>,
   now: Date,
 ) {
   const tokenCount = counter();
   const memory = memoryForPlanner(input.memory, now, tokenCount);
   const groups = recentPairs(input.history);
-  const wrap = (history: Turn[]) => ({ history, ...(memory && { memory }) });
+  const selected = input.consultationSession;
+  const consultationSession = selected && {
+    title: redactContacts(selected.title),
+    eventTitle: redactContacts(selected.eventTitle),
+  };
+  const wrap = (history: Turn[]) => ({
+    history,
+    ...(memory && { memory }),
+    ...(consultationSession && { consultationSession }),
+  });
   const fits = (history: Turn[]) =>
     tokenCount(history) <= contextLimits.history &&
     tokenCount(wrap(history)) <= contextLimits.total;

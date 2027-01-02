@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { compactCatalogue } from '../agent/catalogue-memory.js';
 import {
   canRecall,
+  consultationSessionSchema,
   memorySchema,
   maxSnapshotChars,
   recentTurns,
@@ -18,6 +19,24 @@ type Previous = {
   catalogue: unknown[] | null;
 };
 
+// A form interruption isn't a normal chat turn. Resolve only its catalogue
+// selection, even when this is the conversation's very first read-only question.
+async function selectedSession(client: PoolClient, conversationId: string) {
+  const result = await client.query(
+    `SELECT a.id AS "sessionId", a.event_id AS "eventId", a.title, e.title AS "eventTitle"
+       FROM app.form_drafts d
+       JOIN app.workflow_runs r ON r.id=d.run_id AND r.conversation_id=d.conversation_id
+       JOIN app.auctions a ON a.id=d.fields->>'auctionSessionId'
+       JOIN app.auction_events e ON e.id=a.event_id AND e.is_demo=a.is_demo
+      WHERE d.conversation_id=$1 AND d.status IN ('collecting','ready')
+        AND r.status='waiting_input' AND r.interrupt_id IS NOT NULL`,
+    [conversationId],
+  );
+  if (result.rows.length !== 1) return;
+  const session = consultationSessionSchema.safeParse(result.rows[0]);
+  return session.success ? session.data : undefined;
+}
+
 // Called under the conversation lock. Carry explicit preferences forward from the
 // preceding user turn instead of scanning or summarizing the entire conversation.
 export async function readModelHistory(
@@ -26,7 +45,11 @@ export async function readModelHistory(
   beforeSequence: number,
   question: string,
   now: Date,
+  includeConsultation = false,
 ) {
+  const consultationSession = includeConsultation
+    ? await selectedSession(client, conversationId)
+    : undefined;
   const recent = await client.query<Previous>(
     `WITH recent AS (
        SELECT m.role, m.sequence,m.run_id,m.created_at,
@@ -84,5 +107,11 @@ export async function readModelHistory(
     }
     remaining -= message.content.length;
   }
-  return { version: 2, history, memory, compactedLists };
+  return {
+    version: 2,
+    history,
+    memory,
+    compactedLists,
+    ...(consultationSession && { consultationSession }),
+  };
 }
